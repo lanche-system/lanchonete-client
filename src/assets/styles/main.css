@@ -3001,3 +3001,78 @@ button:disabled {
               transition: none;
        }
 }
+
+
+/* =========================================
+   MOBILE FIRST — AJUSTE DE VIEWPORT PWA
+========================================= */
+
+/* Evita espaços e transbordamentos laterais */
+html,
+body,
+#app {
+       width: 100%;
+       max-width: 100%;
+       min-width: 0;
+       margin: 0;
+       padding: 0;
+}
+
+html {
+       overflow-x: clip;
+       scrollbar-width: none;
+}
+
+body {
+       overflow-x: clip;
+       min-height: 100vh;
+       min-height: 100dvh;
+       -ms-overflow-style: none;
+       scrollbar-width: none;
+}
+
+/* Esconde a barra de rolagem sem desativar a rolagem */
+body::-webkit-scrollbar,
+html::-webkit-scrollbar,
+#app::-webkit-scrollbar,
+.client-app::-webkit-scrollbar {
+       display: none;
+       width: 0;
+       height: 0;
+}
+
+/* Aplicação ocupa a tela inteira */
+#app {
+       min-height: 100vh;
+       min-height: 100dvh;
+       overflow-x: clip;
+}
+
+.client-app {
+       width: 100%;
+       max-width: 100%;
+       min-height: 100vh;
+       min-height: 100dvh;
+       overflow-x: clip;
+}
+
+/* Evita elementos ultrapassarem a largura no celular */
+.client-app img,
+.client-app video,
+.client-app iframe,
+.client-app model-viewer {
+       max-width: 100%;
+}
+
+/* Rolagem vertical continua funcionando */
+@media (max-width: 699px) {
+
+       html,
+       body {
+              overscroll-behavior-x: none;
+       }
+
+       .client-app {
+              padding-top: env(safe-area-inset-top, 0px);
+       }
+}
