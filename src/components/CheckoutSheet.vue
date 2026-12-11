@@ -1,5 +1,7 @@
 <script setup>
 import { computed, reactive, ref, watch, onMounted } from 'vue'
+import Swal from 'sweetalert2'
+import 'sweetalert2/dist/sweetalert2.min.css'
 import api from '../services/api'
 
 const props = defineProps({
@@ -150,8 +152,6 @@ async function loadDeliveryZones() {
                      ? data.data
                      : []
 
-              // Verifica se a região anteriormente selecionada
-              // continua disponível no banco.
               if (form.deliveryZoneId) {
                      const exists = deliveryZones.value.some(
                             zone => zone.id === form.deliveryZoneId
@@ -226,7 +226,6 @@ function applyPrefillAddress() {
        form.reference = address.reference || ''
        form.state = address.state || 'CE'
 
-       // Tenta recuperar a região salva anteriormente.
        const savedZoneId =
               address.deliveryZoneId ||
               props.deliveryZoneId ||
@@ -245,7 +244,6 @@ function applyPrefillAddress() {
        }
 }
 
-// Atualiza o endereço quando o checkout é aberto.
 watch(
        () => props.open,
        async isOpen => {
@@ -444,10 +442,73 @@ function buildPayload() {
 }
 
 // ==========================================
+// IDENTIFICAÇÃO DE ERROS DE FUNCIONAMENTO
+// ==========================================
+
+function isStoreClosedError(status, message) {
+       const normalizedMessage = String(message || '')
+              .normalize('NFD')
+              .replace(/[\u0300-\u036f]/g, '')
+              .toLowerCase()
+
+       const storeMessages = [
+              'aceita encomendas',
+              'funciona hoje das',
+              'nao estamos recebendo pedidos',
+              'temporariamente sem receber pedidos',
+              'nao funciona hoje',
+              'horarios de funcionamento nao configurados',
+              'pedidos temporariamente indisponiveis',
+              'loja fechada',
+              'nao estara recebendo pedidos',
+              'nao esta aceitando pedidos agendados'
+       ]
+
+       return (
+              status === 403 ||
+              storeMessages.some(text =>
+                     normalizedMessage.includes(text)
+              )
+       )
+}
+
+// ==========================================
+// ALERTAS
+// ==========================================
+
+async function showStoreClosedAlert(message) {
+       await Swal.fire({
+              icon: 'info',
+              title: 'Ainda não estamos atendendo!',
+              text: message ||
+                     'A loja aceita encomendas hoje das 16:30 às 23:00.',
+              confirmButtonText: 'Entendi',
+              confirmButtonColor: '#16a34a',
+              allowOutsideClick: true,
+              customClass: {
+                     popup: 'lanchesystem-swal'
+              }
+       })
+}
+
+async function showOrderError(message) {
+       await Swal.fire({
+              icon: 'error',
+              title: 'Não foi possível realizar o pedido',
+              text: message ||
+                     'Ocorreu um erro inesperado. Tente novamente.',
+              confirmButtonText: 'Fechar',
+              confirmButtonColor: '#16a34a'
+       })
+}
+
+// ==========================================
 // ENVIAR PEDIDO
 // ==========================================
 
 async function submit() {
+       if (sending.value) return
+
        if (!props.cart.length) {
               error.value = 'Seu carrinho está vazio.'
               return
@@ -509,13 +570,27 @@ async function submit() {
               })
 
               emit('update:open', false)
+
        } catch (err) {
               console.error('Erro ao criar pedido:', err)
 
-              error.value =
-                     err?.response?.data?.message ||
-                     err.message ||
-                     'Não foi possível enviar o pedido. Confira a conexão e tente novamente.'
+              const status = err?.response?.status
+
+              const responseData = err?.response?.data
+
+              const message =
+                     responseData?.message ||
+                     responseData?.error ||
+                     err?.message ||
+                     'Ocorreu um erro inesperado.'
+
+              if (isStoreClosedError(status, message)) {
+                     await showStoreClosedAlert(message)
+                     return
+              }
+
+              await showOrderError(message)
+
        } finally {
               sending.value = false
        }
@@ -525,6 +600,7 @@ async function submit() {
 <template>
        <div v-if="open" class="checkout-overlay" :class="{ dark }" @click.self="close">
               <section class="checkout-sheet" role="dialog" aria-modal="true" aria-label="Finalizar pedido">
+
                      <!-- CABEÇALHO -->
 
                      <header class="checkout-header">
@@ -552,6 +628,7 @@ async function submit() {
                      </div>
 
                      <div class="checkout-body">
+
                             <!-- CLIENTE -->
 
                             <div v-if="current === 'customer'" class="checkout-fields">
@@ -834,7 +911,7 @@ async function submit() {
                                    </div>
                             </div>
 
-                            <!-- ERRO -->
+                            <!-- ERRO DE VALIDAÇÃO LOCAL -->
 
                             <p v-if="error" class="checkout-error" role="alert">
                                    {{ error }}
