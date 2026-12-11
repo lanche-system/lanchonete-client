@@ -71,7 +71,21 @@ async function shareStore() {
 }
 
 /* Entrega e localização */
-const { delivery, label: deliveryLabel } = useDelivery()
+const {
+       delivery,
+       label: deliveryLabel,
+       deliveryFee,
+       deliveryZoneId,
+       loadDeliveryZones
+} = useDelivery()
+
+const selectedDeliveryZoneId = computed(
+       () => deliveryZoneId.value
+)
+
+const prefillAddress = computed(
+       () => delivery.value || null
+)
 const locationOpen = ref(false)
 
 watch(locationOpen, isOpen => {
@@ -497,6 +511,7 @@ function onLogout() {
 onMounted(() => {
        loadProducts()
        loadUser()
+       loadDeliveryZones()
 
        if (
               !delivery.value &&
@@ -815,7 +830,7 @@ onBeforeUnmount(() => {
                                                                       </button>
 
                                                                       <strong>{{ addonQuantity(addon.addonId)
-                                                                             }}</strong>
+                                                                      }}</strong>
 
                                                                       <button type="button"
                                                                              @click="updateAddon(addon, 1)" :disabled="addonQuantity(addon.addonId) >=
@@ -953,9 +968,9 @@ onBeforeUnmount(() => {
               </div>
 
               <!-- FINALIZAR PEDIDO -->
-              <CheckoutSheet v-model:open="checkoutOpen" :cart="cart" :subtotal="cartTotal"
-                     :delivery-fee="store.deliveryFee" :prefill-address="delivery ? deliveryLabel.text : ''"
-                     :dark="isDark" @placed="onOrderPlaced" />
+              <CheckoutSheet v-model:open="checkoutOpen" :cart="cart" :subtotal="cartTotal" :delivery-fee="deliveryFee"
+                     :delivery-zone-id="selectedDeliveryZoneId" :prefill-address="prefillAddress"
+                     @placed="onOrderPlaced" />
 
               <LocationSheet v-model:open="locationOpen" />
 

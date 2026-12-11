@@ -1,4 +1,5 @@
 import { computed, ref } from 'vue'
+import api from '../services/api'
 
 const STORAGE_KEY = 'lanchesystem-delivery'
 
@@ -10,13 +11,13 @@ function load() {
        }
 }
 
-/*
- * Estado compartilhado (singleton): qualquer componente que chamar
- * useDelivery() enxerga o mesmo endereço.
- * delivery = { mode: 'delivery' | 'pickup', address, lat, lng, source: 'gps' | 'manual' }
- */
 const delivery = ref(load())
-const status = ref('idle') // idle | loading | denied | unsupported | error
+
+const zones = ref([])
+const zonesLoading = ref(false)
+const zonesError = ref('')
+
+const status = ref('idle')
 const message = ref('')
 
 function save(value) {
@@ -25,7 +26,60 @@ function save(value) {
        try {
               localStorage.setItem(STORAGE_KEY, JSON.stringify(value))
        } catch {
-              /* armazenamento indisponível: segue só em memória */
+              // Continua funcionando em memória.
+       }
+}
+
+/*
+ * Busca as regiões cadastradas no administrativo.
+ * A API pública retorna somente regiões ativas.
+ */
+async function loadDeliveryZones() {
+       zonesLoading.value = true
+       zonesError.value = ''
+
+       try {
+              const { data } = await api.get('/delivery-zones/public')
+
+              zones.value = Array.isArray(data.data)
+                     ? data.data
+                     : []
+
+              // Atualiza a taxa salva caso a região continue disponível.
+              if (delivery.value?.deliveryZoneId) {
+                     const selected = zones.value.find(
+                            zone => zone.id === delivery.value.deliveryZoneId
+                     )
+
+                     if (selected) {
+                            save({
+                                   ...delivery.value,
+                                   deliveryZoneName: selected.name,
+                                   deliveryFee: Number(selected.fee || 0),
+                                   district: selected.neighborhood,
+                                   city: selected.city
+                            })
+                     } else {
+                            save({
+                                   ...delivery.value,
+                                   deliveryZoneId: null,
+                                   deliveryZoneName: '',
+                                   deliveryFee: 0
+                            })
+                     }
+              }
+
+              return zones.value
+       } catch (error) {
+              console.error('Erro ao carregar regiões de entrega:', error)
+
+              zonesError.value =
+                     error?.response?.data?.message ||
+                     'Não foi possível carregar as regiões de entrega.'
+
+              return []
+       } finally {
+              zonesLoading.value = false
        }
 }
 
@@ -33,7 +87,6 @@ function getPosition() {
        return new Promise((resolve, reject) => {
               if (!('geolocation' in navigator)) {
                      reject({ code: 'unsupported' })
-
                      return
               }
 
@@ -45,7 +98,9 @@ function getPosition() {
        })
 }
 
-/* Converte latitude/longitude em endereço (OpenStreetMap / Nominatim) */
+/*
+ * Converte coordenadas em dados de endereço.
+ */
 async function reverseGeocode(lat, lng) {
        const url =
               'https://nominatim.openstreetmap.org/reverse?format=jsonv2&addressdetails=1' +
@@ -53,41 +108,84 @@ async function reverseGeocode(lat, lng) {
 
        const response = await fetch(url)
 
-       if (!response.ok) throw new Error('Falha ao buscar endereço')
+       if (!response.ok) {
+              throw new Error('Falha ao buscar endereço.')
+       }
 
        const data = await response.json()
-       const a = data.address || {}
+       const address = data.address || {}
 
-       const street = [a.road, a.house_number].filter(Boolean).join(', ')
-       const area = a.suburb || a.neighbourhood || a.city_district
-       const city = a.city || a.town || a.village || a.municipality
+       return {
+              street:
+                     address.road ||
+                     address.pedestrian ||
+                     address.residential ||
+                     '',
 
-       return [street, area, city].filter(Boolean).join(' - ') || data.display_name || ''
+              number: address.house_number || '',
+
+              district:
+                     address.suburb ||
+                     address.neighbourhood ||
+                     address.city_district ||
+                     '',
+
+              city:
+                     address.city ||
+                     address.town ||
+                     address.village ||
+                     address.municipality ||
+                     '',
+
+              state: 'CE',
+
+              zipCode: address.postcode || '',
+
+              formattedAddress: data.display_name || ''
+       }
 }
 
-/* Pede permissão ao navegador e salva a localização como endereço de entrega */
+/*
+ * Obtém a localização GPS e preenche os dados encontrados.
+ * A região de entrega ainda será escolhida pelo cliente.
+ */
 async function detectLocation() {
        status.value = 'loading'
        message.value = ''
 
        try {
-              const { coords } = await getPosition()
-              const { latitude: lat, longitude: lng } = coords
+              const position = await getPosition()
 
-              let address = ''
+              const lat = position.coords.latitude
+              const lng = position.coords.longitude
+
+              let address = {
+                     street: '',
+                     number: '',
+                     district: '',
+                     city: '',
+                     state: 'CE',
+                     zipCode: '',
+                     formattedAddress: ''
+              }
 
               try {
                      address = await reverseGeocode(lat, lng)
-              } catch {
-                     /* sem internet para geocodificar: guarda só as coordenadas */
+              } catch (error) {
+                     console.error('Erro ao identificar endereço:', error)
               }
 
               save({
+                     ...delivery.value,
                      mode: 'delivery',
-                     address: address || 'Localização atual',
+                     ...address,
+                     address: address.formattedAddress || 'Localização atual',
                      lat,
                      lng,
-                     source: 'gps'
+                     source: 'gps',
+                     deliveryZoneId: null,
+                     deliveryZoneName: '',
+                     deliveryFee: 0
               })
 
               status.value = 'idle'
@@ -96,54 +194,164 @@ async function detectLocation() {
        } catch (error) {
               if (error?.code === 'unsupported') {
                      status.value = 'unsupported'
-                     message.value = 'Seu navegador não permite acessar a localização.'
+                     message.value =
+                            'Seu navegador não permite acessar a localização.'
               } else if (error?.code === 1) {
                      status.value = 'denied'
                      message.value =
-                            'Você não permitiu o acesso. Libere a localização nas configurações do navegador ou digite o endereço.'
+                            'Você não permitiu o acesso à localização. Digite seu endereço manualmente.'
               } else {
                      status.value = 'error'
                      message.value =
-                            'Não conseguimos obter sua localização agora. Tente de novo ou digite o endereço.'
+                            'Não conseguimos obter sua localização agora. Tente novamente ou digite o endereço.'
               }
 
               return false
        }
 }
 
+/*
+ * Salva endereço e região selecionada.
+ */
+function setDeliveryAddress(addressData) {
+       const zone = zones.value.find(
+              item => item.id === addressData.deliveryZoneId
+       )
+
+       if (!zone) {
+              throw new Error('Selecione uma região de entrega válida.')
+       }
+
+       const street = String(addressData.street || '').trim()
+       const number = String(addressData.number || '').trim()
+
+       if (!street || !number) {
+              throw new Error('Informe a rua e o número do endereço.')
+       }
+
+       const address = [
+              street,
+              number,
+              addressData.complement,
+              zone.neighborhood,
+              zone.city
+       ].filter(Boolean).join(', ')
+
+       save({
+              mode: 'delivery',
+
+              street,
+              number,
+              complement: String(addressData.complement || '').trim(),
+
+              district: zone.neighborhood,
+              city: zone.city,
+              state: String(addressData.state || 'CE').trim().toUpperCase(),
+              zipCode: String(addressData.zipCode || '').trim(),
+              reference: String(addressData.reference || '').trim(),
+
+              address,
+
+              lat: addressData.lat ?? delivery.value?.lat ?? null,
+              lng: addressData.lng ?? delivery.value?.lng ?? null,
+
+              source: addressData.source || 'manual',
+
+              deliveryZoneId: zone.id,
+              deliveryZoneName: zone.name,
+              deliveryFee: Number(zone.fee || 0)
+       })
+}
+
+/*
+ * Mantido para compatibilidade com chamadas antigas.
+ * O endereço manual agora deve ser salvo com setDeliveryAddress().
+ */
 function setManualAddress(text) {
        save({
               mode: 'delivery',
-              address: text.trim(),
+              address: String(text || '').trim(),
+              street: String(text || '').trim(),
+              number: '',
+              complement: '',
+              district: '',
+              city: '',
+              state: 'CE',
+              zipCode: '',
+              reference: '',
               lat: null,
               lng: null,
-              source: 'manual'
+              source: 'manual',
+              deliveryZoneId: null,
+              deliveryZoneName: '',
+              deliveryFee: 0
        })
 }
 
 function setPickup() {
-       save({ mode: 'pickup', address: '', lat: null, lng: null, source: 'manual' })
+       save({
+              mode: 'pickup',
+              address: '',
+              street: '',
+              number: '',
+              complement: '',
+              district: '',
+              city: '',
+              state: 'CE',
+              zipCode: '',
+              reference: '',
+              lat: null,
+              lng: null,
+              source: 'manual',
+              deliveryZoneId: null,
+              deliveryZoneName: '',
+              deliveryFee: 0
+       })
 }
+
+const deliveryZoneId = computed(
+       () => delivery.value?.deliveryZoneId || ''
+)
+
+const deliveryFee = computed(
+       () => Number(delivery.value?.deliveryFee || 0)
+)
 
 const label = computed(() => {
        if (delivery.value?.mode === 'pickup') {
-              return { title: 'Retirar na loja', text: 'Você busca seu pedido no balcão' }
+              return {
+                     title: 'Retirar na loja',
+                     text: 'Você busca seu pedido no balcão'
+              }
        }
 
        if (delivery.value?.mode === 'delivery') {
-              return { title: 'Entregar em', text: delivery.value.address }
+              return {
+                     title: 'Entregar em',
+                     text: delivery.value.address || 'Endereço não informado'
+              }
        }
 
-       return { title: 'Entrega ou retirada', text: 'Peça para entregar ou retirar' }
+       return {
+              title: 'Entrega ou retirada',
+              text: 'Peça para entregar ou retirar'
+       }
 })
 
 export function useDelivery() {
        return {
               delivery,
+              zones,
+              zonesLoading,
+              zonesError,
               status,
               message,
               label,
+              deliveryZoneId,
+              deliveryFee,
+              loadDeliveryZones,
               detectLocation,
+              setDeliveryAddress,
               setManualAddress,
               setPickup
        }

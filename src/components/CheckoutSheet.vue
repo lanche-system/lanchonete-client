@@ -1,89 +1,116 @@
 <script setup>
-import { computed, reactive, ref, watch } from 'vue'
-import { useAuth } from '../composables/useAuth'
+import { computed, reactive, ref, watch, onMounted } from 'vue'
 import api from '../services/api'
 
 const props = defineProps({
-       open: { type: Boolean, default: false },
-       cart: { type: Array, default: () => [] },
-       subtotal: { type: Number, default: 0 },
-       deliveryFee: { type: Number, default: 0 },
-       prefillAddress: { type: String, default: '' },
-       dark: { type: Boolean, default: false }
+       open: {
+              type: Boolean,
+              default: false
+       },
+
+       cart: {
+              type: Array,
+              default: () => []
+       },
+
+       subtotal: {
+              type: Number,
+              default: 0
+       },
+
+       deliveryFee: {
+              type: Number,
+              default: 0
+       },
+
+       deliveryZoneId: {
+              type: String,
+              default: ''
+       },
+
+       prefillAddress: {
+              type: Object,
+              default: null
+       },
+
+       dark: {
+              type: Boolean,
+              default: false
+       }
 })
 
-const emit = defineEmits(['update:open', 'placed'])
+const emit = defineEmits([
+       'update:open',
+       'placed'
+])
 
-const { user, isLoggedIn, register, login, logout, saveAddress } = useAuth()
-
-/* Quem já tem conta pula a primeira etapa */
-const stepIds = computed(() =>
-       isLoggedIn.value
-              ? ['address', 'payment', 'review']
-              : ['account', 'address', 'payment', 'review']
-)
+const stepIds = [
+       'customer',
+       'address',
+       'payment',
+       'review'
+]
 
 const stepTitles = {
-       account: 'Sua conta',
+       customer: 'Seus dados',
        address: 'Entrega',
        payment: 'Pagamento',
        review: 'Revisão'
 }
 
 const step = ref(0)
-const current = computed(() => stepIds.value[step.value])
+const current = computed(() => stepIds[step.value])
+
 const sending = ref(false)
 const error = ref('')
 
-const auth = reactive({ mode: 'register', name: '', phone: '', password: '' })
+const deliveryZones = ref([])
+const zonesLoading = ref(false)
+const zonesError = ref('')
+
+const customer = reactive({
+       name: '',
+       phone: ''
+})
 
 const form = reactive({
-       type: 'delivery', // delivery | pickup
+       type: 'delivery',
+
        street: '',
        number: '',
+       complement: '',
        district: '',
+       city: '',
+       state: 'CE',
+       zipCode: '',
        reference: '',
-       payment: 'pix', // pix | card | cash
+
+       deliveryZoneId: '',
+
+       payment: 'pix',
        changeFor: ''
 })
 
 const paymentOptions = [
-       { id: 'pix', label: 'Pix', hint: 'Pague pelo app do seu banco', icon: 'pix' },
-       { id: 'card', label: 'Cartão na entrega', hint: 'Débito ou crédito na maquininha', icon: 'credit_card' },
-       { id: 'cash', label: 'Dinheiro', hint: 'Pague ao receber', icon: 'payments' }
+       {
+              id: 'pix',
+              label: 'Pix',
+              hint: 'Pague pelo aplicativo do seu banco',
+              icon: 'pix'
+       },
+       {
+              id: 'card',
+              label: 'Cartão na entrega',
+              hint: 'Débito ou crédito na maquininha',
+              icon: 'credit_card'
+       },
+       {
+              id: 'cash',
+              label: 'Dinheiro',
+              hint: 'Pague ao receber',
+              icon: 'payments'
+       }
 ]
-
-/* Endereço salvo na conta tem prioridade; senão usa o da localização */
-function applySavedAddress() {
-       const saved = user.value?.address
-
-       if (saved) {
-              Object.assign(form, {
-                     street: saved.street || '',
-                     number: saved.number || '',
-                     district: saved.district || '',
-                     reference: saved.reference || ''
-              })
-       } else if (!form.street && props.prefillAddress) {
-              form.street = props.prefillAddress
-       }
-}
-
-watch(
-       () => props.open,
-       isOpen => {
-              if (!isOpen) return
-
-              step.value = 0
-              error.value = ''
-              auth.mode = 'register'
-
-              applySavedAddress()
-       }
-)
-
-const fee = computed(() => (form.type === 'delivery' ? props.deliveryFee : 0))
-const total = computed(() => props.subtotal + fee.value)
 
 function formatPrice(value) {
        return Number(value || 0).toLocaleString('pt-BR', {
@@ -92,115 +119,355 @@ function formatPrice(value) {
        })
 }
 
+function onlyDigits(value) {
+       return String(value || '').replace(/\D/g, '')
+}
+
 function maskPhone(value) {
-       const digits = String(value || '').replace(/\D/g, '').slice(0, 11)
+       const digits = onlyDigits(value).slice(0, 11)
 
        if (digits.length <= 2) return digits
-       if (digits.length <= 7) return `(${digits.slice(0, 2)}) ${digits.slice(2)}`
+
+       if (digits.length <= 7) {
+              return `(${digits.slice(0, 2)}) ${digits.slice(2)}`
+       }
 
        return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`
 }
 
-const onlyDigits = value => String(value || '').replace(/\D/g, '')
+// ==========================================
+// REGIÕES DE ENTREGA
+// ==========================================
 
-/* Validação por etapa: devolve a mensagem de erro ou '' */
+async function loadDeliveryZones() {
+       zonesLoading.value = true
+       zonesError.value = ''
+
+       try {
+              const { data } = await api.get('/delivery-zones/public')
+
+              deliveryZones.value = Array.isArray(data.data)
+                     ? data.data
+                     : []
+
+              // Verifica se a região anteriormente selecionada
+              // continua disponível no banco.
+              if (form.deliveryZoneId) {
+                     const exists = deliveryZones.value.some(
+                            zone => zone.id === form.deliveryZoneId
+                     )
+
+                     if (!exists) {
+                            form.deliveryZoneId = ''
+                            form.district = ''
+                            form.city = ''
+                     } else {
+                            selectDeliveryZone(form.deliveryZoneId)
+                     }
+              }
+       } catch (err) {
+              console.error('Erro ao carregar regiões:', err)
+
+              zonesError.value =
+                     err?.response?.data?.message ||
+                     'Não foi possível carregar os bairros disponíveis.'
+       } finally {
+              zonesLoading.value = false
+       }
+}
+
+function selectDeliveryZone(zoneId) {
+       const zone = deliveryZones.value.find(
+              item => item.id === zoneId
+       )
+
+       form.deliveryZoneId = zone?.id || ''
+       form.district = zone?.neighborhood || ''
+       form.city = zone?.city || ''
+}
+
+const selectedZone = computed(() => {
+       return deliveryZones.value.find(
+              zone => zone.id === form.deliveryZoneId
+       ) || null
+})
+
+const fee = computed(() => {
+       if (form.type !== 'delivery') return 0
+
+       return Number(
+              selectedZone.value?.fee ??
+              props.deliveryFee ??
+              0
+       )
+})
+
+const total = computed(() => {
+       return Number(props.subtotal || 0) + fee.value
+})
+
+onMounted(() => {
+       loadDeliveryZones()
+})
+
+// ==========================================
+// ENDEREÇO
+// ==========================================
+
+function applyPrefillAddress() {
+       const address = props.prefillAddress
+
+       if (!address) return
+
+       form.street = address.street || ''
+       form.number = address.number || ''
+       form.complement = address.complement || ''
+       form.zipCode = address.zipCode || ''
+       form.reference = address.reference || ''
+       form.state = address.state || 'CE'
+
+       // Tenta recuperar a região salva anteriormente.
+       const savedZoneId =
+              address.deliveryZoneId ||
+              props.deliveryZoneId ||
+              ''
+
+       const savedZone = deliveryZones.value.find(
+              zone => zone.id === savedZoneId
+       )
+
+       if (savedZone) {
+              selectDeliveryZone(savedZone.id)
+       } else {
+              form.deliveryZoneId = ''
+              form.district = ''
+              form.city = ''
+       }
+}
+
+// Atualiza o endereço quando o checkout é aberto.
+watch(
+       () => props.open,
+       async isOpen => {
+              if (!isOpen) return
+
+              step.value = 0
+              error.value = ''
+
+              customer.name = ''
+              customer.phone = ''
+
+              form.type =
+                     props.prefillAddress?.mode === 'pickup'
+                            ? 'pickup'
+                            : 'delivery'
+
+              form.street = ''
+              form.number = ''
+              form.complement = ''
+              form.district = ''
+              form.city = ''
+              form.state = 'CE'
+              form.zipCode = ''
+              form.reference = ''
+              form.deliveryZoneId = ''
+
+              form.payment = 'pix'
+              form.changeFor = ''
+
+              if (!deliveryZones.value.length) {
+                     await loadDeliveryZones()
+              }
+
+              applyPrefillAddress()
+       }
+)
+
+// ==========================================
+// VALIDAÇÕES
+// ==========================================
+
 function validate(id) {
-       if (id === 'account') {
-              if (auth.mode === 'register' && auth.name.trim().length < 2) {
+       if (id === 'customer') {
+              if (customer.name.trim().length < 2) {
                      return 'Informe seu nome.'
               }
 
-              if (onlyDigits(auth.phone).length < 10) return 'Informe um WhatsApp com DDD.'
-
-              if (auth.password.length < 6) {
-                     return 'A senha precisa ter pelo menos 6 caracteres.'
+              if (![10, 11].includes(onlyDigits(customer.phone).length)) {
+                     return 'Informe um WhatsApp válido com DDD.'
               }
        }
 
        if (id === 'address' && form.type === 'delivery') {
-              if (!form.street.trim()) return 'Informe a rua.'
-              if (!form.number.trim()) return 'Informe o número (ou "s/n").'
-              if (!form.district.trim()) return 'Informe o bairro.'
+              if (!form.street.trim()) {
+                     return 'Informe a rua.'
+              }
+
+              if (!form.number.trim()) {
+                     return 'Informe o número ou digite "s/n".'
+              }
+
+              if (!form.deliveryZoneId) {
+                     return 'Selecione um bairro disponível para entrega.'
+              }
+
+              if (!selectedZone.value) {
+                     return 'A região selecionada não está mais disponível. Escolha outra.'
+              }
        }
 
-       if (id === 'payment' && form.payment === 'cash' && form.changeFor) {
-              if (Number(form.changeFor) < total.value) {
-                     return `O troco precisa ser para um valor maior que ${formatPrice(total.value)}.`
+       if (
+              id === 'payment' &&
+              form.payment === 'cash' &&
+              form.changeFor
+       ) {
+              const received = Number(form.changeFor)
+
+              if (!Number.isFinite(received) || received < total.value) {
+                     return `O valor precisa ser igual ou maior que ${formatPrice(total.value)}.`
               }
        }
 
        return ''
 }
 
-async function authenticate() {
-       sending.value = true
-
-       try {
-              const credentials = {
-                     phone: onlyDigits(auth.phone),
-                     password: auth.password
-              }
-
-              if (auth.mode === 'register') {
-                     await register({ ...credentials, name: auth.name.trim() })
-              } else {
-                     await login(credentials)
-              }
-
-              auth.password = ''
-              applySavedAddress()
-
-              /* A etapa "Sua conta" some da lista, então o 0 passa a ser a Entrega */
-              step.value = 0
-       } catch (err) {
-              error.value =
-                     err?.response?.data?.message ||
-                     (auth.mode === 'register'
-                            ? 'Não foi possível criar a conta. Tente de novo.'
-                            : 'WhatsApp ou senha incorretos.')
-       } finally {
-              sending.value = false
-       }
-}
-
-async function next() {
+function next() {
        error.value = validate(current.value)
+
        if (error.value) return
 
-       if (current.value === 'account') {
-              await authenticate()
-              return
+       if (step.value < stepIds.length - 1) {
+              step.value++
        }
-
-       step.value++
 }
 
 function back() {
        error.value = ''
 
-       if (step.value === 0) close()
-       else step.value--
+       if (step.value === 0) {
+              close()
+              return
+       }
+
+       step.value--
 }
 
 function close() {
        if (sending.value) return
+
        emit('update:open', false)
 }
 
-function switchAccount() {
-       logout()
-       auth.mode = 'login'
-       auth.phone = ''
-       step.value = 0
+// ==========================================
+// PAGAMENTO
+// ==========================================
+
+function getPaymentMethod() {
+       const methods = {
+              pix: 'PIX',
+              card: 'CREDIT_CARD',
+              cash: 'CASH'
+       }
+
+       return methods[form.payment]
 }
 
-async function submit() {
-       for (const [index, id] of stepIds.value.slice(0, -1).entries()) {
-              const message = validate(id)
+// ==========================================
+// MONTAGEM DO PEDIDO
+// ==========================================
 
-              if (message) {
+function buildPayload() {
+       const isDelivery = form.type === 'delivery'
+
+       const address = isDelivery
+              ? {
+                     street: form.street.trim(),
+                     number: form.number.trim(),
+                     complement: form.complement.trim() || null,
+                     neighborhood: form.district,
+                     city: form.city,
+                     state: form.state.trim() || null,
+                     zipCode: onlyDigits(form.zipCode) || null,
+                     reference: form.reference.trim() || null
+              }
+              : undefined
+
+       return {
+              customer: {
+                     name: customer.name.trim(),
+                     phone: onlyDigits(customer.phone)
+              },
+
+              fulfillment: isDelivery
+                     ? 'DELIVERY'
+                     : 'PICKUP',
+
+              ...(isDelivery
+                     ? {
+                            address,
+                            deliveryZoneId: form.deliveryZoneId
+                     }
+                     : {}),
+
+              payment: {
+                     method: getPaymentMethod(),
+
+                     cashReceived:
+                            form.payment === 'cash' && form.changeFor
+                                   ? Number(form.changeFor)
+                                   : null
+              },
+
+              items: props.cart.map(item => ({
+                     ...(item.productId
+                            ? { productId: item.productId }
+                            : {}),
+
+                     ...(item.comboId
+                            ? { comboId: item.comboId }
+                            : {}),
+
+                     ...(item.variantId
+                            ? { variantId: item.variantId }
+                            : {}),
+
+                     quantity: Number(item.quantity),
+
+                     observations: item.notes || item.observations || null,
+
+                     addons: (item.addons ?? []).map(addon => ({
+                            addonId: addon.addonId,
+                            quantity: Number(addon.quantity)
+                     }))
+              }))
+       }
+}
+
+// ==========================================
+// ENVIAR PEDIDO
+// ==========================================
+
+async function submit() {
+       if (!props.cart.length) {
+              error.value = 'Seu carrinho está vazio.'
+              return
+       }
+
+       if (
+              form.type === 'delivery' &&
+              !form.deliveryZoneId
+       ) {
+              step.value = 1
+              error.value = 'Selecione um bairro disponível para entrega.'
+              return
+       }
+
+       for (const [index, id] of stepIds.entries()) {
+              const validationMessage = validate(id)
+
+              if (validationMessage) {
                      step.value = index
-                     error.value = message
+                     error.value = validationMessage
                      return
               }
        }
@@ -208,60 +475,47 @@ async function submit() {
        sending.value = true
        error.value = ''
 
-       const address =
-              form.type === 'delivery'
-                     ? {
-                            street: form.street.trim(),
-                            number: form.number.trim(),
-                            district: form.district.trim(),
-                            reference: form.reference.trim()
-                     }
-                     : null
-
-       /* O cliente é identificado pelo token, não vai no corpo do pedido */
-       const payload = {
-              type: form.type,
-              address,
-              payment: {
-                     method: form.payment,
-                     changeFor:
-                            form.payment === 'cash' && form.changeFor
-                                   ? Number(form.changeFor)
-                                   : null
-              },
-              items: props.cart.map(item => ({
-                     productId: item.productId,
-                     variantId: item.variantId,
-                     quantity: item.quantity,
-                     notes: item.notes || null,
-                     addons: item.addons.map(addon => ({
-                            addonId: addon.addonId,
-                            quantity: addon.quantity
-                     }))
-              }))
-       }
-
        try {
-              const { data } = await api.post('/orders', payload)
+              const payload = buildPayload()
+
+              const { data } = await api.post(
+                     '/orders/public',
+                     payload
+              )
+
               const order = data.data || data
 
-              /* Guarda o endereço na conta para o próximo pedido (não bloqueia) */
-              if (address) saveAddress(address).catch(() => { })
+              if (!order.id || !order.trackingToken) {
+                     throw new Error(
+                            'O servidor não retornou os dados de acompanhamento do pedido.'
+                     )
+              }
 
-              emit('placed', { id: order.id, customerName: user.value?.name })
+              localStorage.setItem(
+                     'lanchesystem-active-order-token',
+                     order.trackingToken
+              )
+
+              localStorage.setItem(
+                     'lanchesystem-active-order',
+                     order.id
+              )
+
+              emit('placed', {
+                     id: order.id,
+                     orderNumber: order.orderNumber,
+                     trackingToken: order.trackingToken,
+                     customerName: customer.name.trim()
+              })
+
+              emit('update:open', false)
        } catch (err) {
               console.error('Erro ao criar pedido:', err)
 
-              if (err?.response?.status === 401) {
-                     logout()
-                     auth.mode = 'login'
-                     step.value = 0
-                     error.value = 'Sua sessão expirou. Entre na sua conta para continuar.'
-              } else {
-                     error.value =
-                            err?.response?.data?.message ||
-                            'Não foi possível enviar o pedido. Confira a conexão e tente de novo.'
-              }
+              error.value =
+                     err?.response?.data?.message ||
+                     err.message ||
+                     'Não foi possível enviar o pedido. Confira a conexão e tente novamente.'
        } finally {
               sending.value = false
        }
@@ -271,6 +525,8 @@ async function submit() {
 <template>
        <div v-if="open" class="checkout-overlay" :class="{ dark }" @click.self="close">
               <section class="checkout-sheet" role="dialog" aria-modal="true" aria-label="Finalizar pedido">
+                     <!-- CABEÇALHO -->
+
                      <header class="checkout-header">
                             <button class="checkout-icon" type="button" :aria-label="step === 0 ? 'Fechar' : 'Voltar'"
                                    @click="back">
@@ -281,84 +537,74 @@ async function submit() {
 
                             <div class="checkout-title">
                                    <strong>{{ stepTitles[current] }}</strong>
-                                   <small>Etapa {{ step + 1 }} de {{ stepIds.length }}</small>
+                                   <small>
+                                          Etapa {{ step + 1 }} de {{ stepIds.length }}
+                                   </small>
                             </div>
 
                             <span class="checkout-icon placeholder"></span>
                      </header>
+
+                     <!-- PROGRESSO -->
 
                      <div class="checkout-progress" aria-hidden="true">
                             <span v-for="(id, index) in stepIds" :key="id" :class="{ done: index <= step }"></span>
                      </div>
 
                      <div class="checkout-body">
-                            <!-- CONTA -->
-                            <div v-if="current === 'account'" class="checkout-fields">
-                                   <div class="segmented" role="radiogroup" aria-label="Criar conta ou entrar">
-                                          <button type="button" role="radio" :aria-checked="auth.mode === 'register'"
-                                                 :class="{ active: auth.mode === 'register' }"
-                                                 @click="auth.mode = 'register'; error = ''">
-                                                 Criar conta
-                                          </button>
+                            <!-- CLIENTE -->
 
-                                          <button type="button" role="radio" :aria-checked="auth.mode === 'login'"
-                                                 :class="{ active: auth.mode === 'login' }"
-                                                 @click="auth.mode = 'login'; error = ''">
-                                                 Já tenho conta
-                                          </button>
-                                   </div>
-
+                            <div v-if="current === 'customer'" class="checkout-fields">
                                    <p class="checkout-lead">
-                                          {{
-                                                 auth.mode === 'register'
-                                                        ? 'Com a conta, seus dados e endereço ficam salvos para os próximos pedidos.'
-                                                        : 'Entre para continuar com seus dados salvos.'
-                                          }}
+                                          Para enviar seu pedido, precisamos apenas
+                                          do seu nome e WhatsApp. Não é necessário
+                                          criar conta ou senha.
                                    </p>
 
-                                   <label v-if="auth.mode === 'register'" class="field">
-                                          <span>Nome</span>
-                                          <input v-model="auth.name" type="text" autocomplete="name"
+                                   <label class="field">
+                                          <span>Seu nome</span>
+
+                                          <input v-model="customer.name" type="text" autocomplete="name"
                                                  placeholder="Como podemos te chamar?" />
                                    </label>
 
                                    <label class="field">
                                           <span>WhatsApp</span>
-                                          <input :value="auth.phone" type="tel" inputmode="tel" autocomplete="tel"
+
+                                          <input :value="customer.phone" type="tel" inputmode="tel" autocomplete="tel"
                                                  placeholder="(85) 90000-0000"
-                                                 @input="auth.phone = maskPhone($event.target.value)" />
+                                                 @input="customer.phone = maskPhone($event.target.value)" />
                                    </label>
 
-                                   <label class="field">
-                                          <span>Senha</span>
-                                          <input v-model="auth.password" type="password"
-                                                 :autocomplete="auth.mode === 'register' ? 'new-password' : 'current-password'"
-                                                 :placeholder="auth.mode === 'register' ? 'Mínimo de 6 caracteres' : 'Sua senha'"
-                                                 @keydown.enter="next" />
-                                   </label>
+                                   <p class="checkout-hint">
+                                          Usaremos seu WhatsApp para identificação
+                                          do pedido e contato, se necessário.
+                                   </p>
                             </div>
 
-                            <!-- ENTREGA -->
+                            <!-- ENDEREÇO -->
+
                             <div v-else-if="current === 'address'" class="checkout-fields">
                                    <p class="checkout-lead">
-                                          Pedido de <strong>{{ user?.name }}</strong>.
-                                          <button type="button" class="link-button" @click="switchAccount">
-                                                 Não é você?
-                                          </button>
+                                          Como você deseja receber seu pedido?
                                    </p>
 
                                    <div class="segmented" role="radiogroup" aria-label="Forma de recebimento">
                                           <button type="button" role="radio" :aria-checked="form.type === 'delivery'"
                                                  :class="{ active: form.type === 'delivery' }"
-                                                 @click="form.type = 'delivery'">
-                                                 <span class="material-symbols-rounded">two_wheeler</span>
+                                                 @click="form.type = 'delivery'; error = ''">
+                                                 <span class="material-symbols-rounded">
+                                                        two_wheeler
+                                                 </span>
                                                  Entrega
                                           </button>
 
                                           <button type="button" role="radio" :aria-checked="form.type === 'pickup'"
                                                  :class="{ active: form.type === 'pickup' }"
-                                                 @click="form.type = 'pickup'">
-                                                 <span class="material-symbols-rounded">storefront</span>
+                                                 @click="form.type = 'pickup'; error = ''">
+                                                 <span class="material-symbols-rounded">
+                                                        storefront
+                                                 </span>
                                                  Retirar na loja
                                           </button>
                                    </div>
@@ -366,43 +612,109 @@ async function submit() {
                                    <template v-if="form.type === 'delivery'">
                                           <label class="field">
                                                  <span>Rua</span>
-                                                 <input v-model="form.street" type="text"
-                                                        autocomplete="address-line1" />
+
+                                                 <input v-model="form.street" type="text" autocomplete="address-line1"
+                                                        placeholder="Nome da rua" />
                                           </label>
 
                                           <div class="field-row">
                                                  <label class="field small">
                                                         <span>Número</span>
-                                                        <input v-model="form.number" type="text" inputmode="numeric" />
+
+                                                        <input v-model="form.number" type="text" placeholder="Nº" />
                                                  </label>
 
                                                  <label class="field">
                                                         <span>Bairro</span>
-                                                        <input v-model="form.district" type="text" />
+
+                                                        <select :value="form.deliveryZoneId"
+                                                               :disabled="zonesLoading || !deliveryZones.length"
+                                                               @change="selectDeliveryZone($event.target.value)">
+                                                               <option value="">
+                                                                      {{
+                                                                             zonesLoading
+                                                                                    ? 'Carregando bairros...'
+                                                                                    : 'Selecione seu bairro'
+                                                                      }}
+                                                               </option>
+
+                                                               <option v-for="zone in deliveryZones" :key="zone.id"
+                                                                      :value="zone.id">
+                                                                      {{ zone.neighborhood }} — {{ zone.city }}
+                                                               </option>
+                                                        </select>
                                                  </label>
                                           </div>
 
+                                          <p v-if="zonesError" class="checkout-error" role="alert">
+                                                 {{ zonesError }}
+                                          </p>
+
+                                          <p v-else-if="!zonesLoading && !deliveryZones.length" class="checkout-hint">
+                                                 Nenhuma região de entrega está disponível no momento.
+                                          </p>
+
+                                          <div v-if="selectedZone" class="selected-zone">
+                                                 <div>
+                                                        <strong>{{ selectedZone.name }}</strong>
+                                                        <small>
+                                                               {{ selectedZone.neighborhood }} — {{ selectedZone.city }}
+                                                        </small>
+                                                 </div>
+
+                                                 <strong>
+                                                        {{ formatPrice(selectedZone.fee) }}
+                                                 </strong>
+                                          </div>
+
+                                          <label class="field">
+                                                 <span>Complemento (opcional)</span>
+
+                                                 <input v-model="form.complement" type="text"
+                                                        placeholder="Apartamento, bloco, casa..." />
+                                          </label>
+
+                                          <label class="field">
+                                                 <span>Estado</span>
+
+                                                 <input v-model="form.state" type="text" maxlength="2"
+                                                        placeholder="UF" />
+                                          </label>
+
+                                          <label class="field">
+                                                 <span>CEP (opcional)</span>
+
+                                                 <input v-model="form.zipCode" type="text" inputmode="numeric"
+                                                        placeholder="00000-000" />
+                                          </label>
+
                                           <label class="field">
                                                  <span>Ponto de referência (opcional)</span>
+
                                                  <input v-model="form.reference" type="text"
                                                         placeholder="Ex.: portão azul, ao lado da padaria" />
                                           </label>
                                    </template>
 
                                    <p v-else class="checkout-lead">
-                                          Você retira o pedido no balcão. Avisamos no WhatsApp quando estiver pronto.
+                                          Você retira o pedido no balcão.
+                                          Avisaremos quando estiver pronto.
                                    </p>
                             </div>
 
                             <!-- PAGAMENTO -->
-                            <div v-else-if="current === 'payment'" class="checkout-fields">
-                                   <p class="checkout-lead">O pagamento é feito na {{ form.type === 'delivery' ?
-                                          'entrega' : 'retirada' }}, exceto
-                                          Pix.</p>
 
-                                   <label v-for="option in paymentOptions" :key="option.id" class="pay-option"
-                                          :class="{ selected: form.payment === option.id }">
-                                          <span class="material-symbols-rounded">{{ option.icon }}</span>
+                            <div v-else-if="current === 'payment'" class="checkout-fields">
+                                   <p class="checkout-lead">
+                                          Escolha como deseja pagar.
+                                   </p>
+
+                                   <label v-for="option in paymentOptions" :key="option.id" class="pay-option" :class="{
+                                          selected: form.payment === option.id
+                                   }">
+                                          <span class="material-symbols-rounded">
+                                                 {{ option.icon }}
+                                          </span>
 
                                           <span class="pay-text">
                                                  <strong>{{ option.label }}</strong>
@@ -415,84 +727,134 @@ async function submit() {
 
                                    <label v-if="form.payment === 'cash'" class="field">
                                           <span>Troco para quanto? (opcional)</span>
+
                                           <input v-model="form.changeFor" type="number" inputmode="decimal" min="0"
                                                  step="0.01" placeholder="Ex.: 50" />
                                    </label>
                             </div>
 
                             <!-- REVISÃO -->
+
                             <div v-else class="checkout-review">
                                    <ul class="review-items">
-                                          <li v-for="item in cart" :key="item.id">
+                                          <li v-for="(item, index) in cart" :key="item.id || index">
                                                  <span>
                                                         {{ item.quantity }}x {{ item.name }}
-                                                        <small v-if="item.variantName">{{ item.variantName }}</small>
-                                                        <small v-for="addon in item.addons" :key="addon.addonId">
+
+                                                        <small v-if="item.variantName">
+                                                               {{ item.variantName }}
+                                                        </small>
+
+                                                        <small v-for="addon in item.addons || []" :key="addon.addonId">
                                                                {{ addon.quantity }}x {{ addon.name }}
                                                         </small>
-                                                        <small v-if="item.notes">Obs.: {{ item.notes }}</small>
+
+                                                        <small v-if="item.notes">
+                                                               Obs.: {{ item.notes }}
+                                                        </small>
                                                  </span>
 
-                                                 <strong>{{ formatPrice(item.total) }}</strong>
+                                                 <strong>
+                                                        {{ formatPrice(item.total) }}
+                                                 </strong>
                                           </li>
                                    </ul>
 
                                    <dl class="review-info">
                                           <div>
                                                  <dt>Cliente</dt>
-                                                 <dd>{{ user?.name }} · {{ maskPhone(user?.phone) }}</dd>
+                                                 <dd>
+                                                        {{ customer.name }} ·
+                                                        {{ maskPhone(customer.phone) }}
+                                                 </dd>
                                           </div>
 
                                           <div>
-                                                 <dt>{{ form.type === 'delivery' ? 'Entregar em' : 'Retirada' }}</dt>
+                                                 <dt>Entregar em</dt>
+
                                                  <dd v-if="form.type === 'delivery'">
-                                                        {{ form.street }}, {{ form.number }} · {{ form.district }}
+                                                        {{ form.street }}, {{ form.number }}
+
+                                                        <span v-if="form.complement">
+                                                               · {{ form.complement }}
+                                                        </span>
+
+                                                        · {{ form.district }}
+                                                        · {{ form.city }}
                                                  </dd>
-                                                 <dd v-else>Na loja</dd>
+
+                                                 <dd v-else>
+                                                        Retirada na loja
+                                                 </dd>
+                                          </div>
+
+                                          <div v-if="form.type === 'delivery'">
+                                                 <dt>Região de entrega</dt>
+                                                 <dd>
+                                                        {{ selectedZone?.name || form.district }}
+                                                        — {{ form.city }}
+                                                 </dd>
                                           </div>
 
                                           <div>
                                                  <dt>Pagamento</dt>
+
                                                  <dd>
-                                                        {{paymentOptions.find(o => o.id === form.payment)?.label}}
+                                                        {{
+                                                               paymentOptions.find(
+                                                                      option => option.id === form.payment
+                                                               )?.label
+                                                        }}
+
                                                         <template v-if="form.payment === 'cash' && form.changeFor">
-                                                               · troco para {{ formatPrice(form.changeFor) }}
+                                                               · troco para
+                                                               {{ formatPrice(form.changeFor) }}
                                                         </template>
                                                  </dd>
                                           </div>
                                    </dl>
 
                                    <div class="review-totals">
-                                          <div><span>Subtotal</span><span>{{ formatPrice(subtotal) }}</span></div>
+                                          <div>
+                                                 <span>Subtotal</span>
+                                                 <span>{{ formatPrice(subtotal) }}</span>
+                                          </div>
+
                                           <div>
                                                  <span>Entrega</span>
-                                                 <span>{{ fee ? formatPrice(fee) : 'Grátis' }}</span>
+                                                 <span>
+                                                        {{ fee ? formatPrice(fee) : 'Grátis' }}
+                                                 </span>
                                           </div>
-                                          <div class="grand"><strong>Total</strong><strong>{{ formatPrice(total)
-                                                        }}</strong></div>
+
+                                          <div class="grand">
+                                                 <strong>Total</strong>
+                                                 <strong>{{ formatPrice(total) }}</strong>
+                                          </div>
                                    </div>
                             </div>
 
-                            <p v-if="error" class="checkout-error" role="alert">{{ error }}</p>
+                            <!-- ERRO -->
+
+                            <p v-if="error" class="checkout-error" role="alert">
+                                   {{ error }}
+                            </p>
                      </div>
+
+                     <!-- RODAPÉ -->
 
                      <footer class="checkout-footer">
                             <button v-if="current !== 'review'" class="checkout-primary" type="button"
                                    :disabled="sending" @click="next">
-                                   <template v-if="current === 'account'">
-                                          {{
-                                                 sending
-                                                        ? 'Aguarde…'
-                                                        : auth.mode === 'register'
-                                                               ? 'Criar conta e continuar'
-                                                               : 'Entrar e continuar'
-                                          }}
-                                   </template>
-                                   <template v-else>Continuar</template>
+                                   Continuar
                             </button>
 
                             <button v-else class="checkout-primary" type="button" :disabled="sending" @click="submit">
-                                   {{ sending ? 'Enviando pedido…' : `Enviar pedido · ${formatPrice(total)}` }}
+                                   {{
+                                          sending
+                                                 ? 'Enviando pedido…'
+                                                 : `Enviar pedido · ${formatPrice(total)}`
+                                   }}
                             </button>
                      </footer>
               </section>
@@ -618,10 +980,18 @@ async function submit() {
        line-height: 1.45;
 }
 
+.checkout-hint {
+       margin: 0;
+       color: var(--c-muted);
+       font-size: 0.85rem;
+       line-height: 1.45;
+}
+
 .field {
        display: grid;
        gap: 6px;
        flex: 1;
+       min-width: 0;
 }
 
 .field.small {
@@ -633,7 +1003,10 @@ async function submit() {
        font-weight: 600;
 }
 
-.field input {
+.field input,
+.field select {
+       width: 100%;
+       box-sizing: border-box;
        height: 48px;
        padding: 0 14px;
        border: 1px solid transparent;
@@ -643,14 +1016,45 @@ async function submit() {
        font: inherit;
 }
 
-.field input:focus-visible {
+.field select {
+       cursor: pointer;
+}
+
+.field input:focus-visible,
+.field select:focus-visible {
        outline: 2px solid var(--c-accent);
        outline-offset: 1px;
+}
+
+.field select:disabled {
+       opacity: 0.6;
+       cursor: wait;
 }
 
 .field-row {
        display: flex;
        gap: 10px;
+}
+
+.selected-zone {
+       display: flex;
+       align-items: center;
+       justify-content: space-between;
+       gap: 12px;
+       padding: 12px 14px;
+       border: 1px solid var(--c-line);
+       border-radius: 12px;
+       background: var(--c-field);
+}
+
+.selected-zone div {
+       display: grid;
+       gap: 3px;
+}
+
+.selected-zone small {
+       color: var(--c-muted);
+       font-size: 0.8rem;
 }
 
 .segmented {
@@ -792,15 +1196,5 @@ async function submit() {
 .checkout-primary:disabled {
        opacity: 0.6;
        cursor: progress;
-}
-
-.link-button {
-       padding: 0;
-       border: 0;
-       background: none;
-       color: var(--c-accent);
-       font: inherit;
-       font-weight: 600;
-       cursor: pointer;
 }
 </style>
