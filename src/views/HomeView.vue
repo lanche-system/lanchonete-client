@@ -2,8 +2,10 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import '@google/model-viewer'
 
+import CheckoutSheet from '../components/CheckoutSheet.vue'
 import LocationSheet from '../components/LocationSheet.vue'
 import OrderTracking from '../components/OrderTracking.vue'
+import { useAuth } from '../composables/useAuth'
 import { useDelivery } from '../composables/useDelivery'
 import api from '../services/api'
 
@@ -16,6 +18,7 @@ const store = {
        reviews: '3,2 mil',
        time: '20–30 min',
        delivery: 'Entrega grátis',
+       deliveryFee: 0,
        whatsapp: '5585988462790'
 }
 
@@ -30,6 +33,7 @@ const errorMessage = ref('')
 
 const cart = ref([])
 const showCart = ref(false)
+const checkoutOpen = ref(false)
 
 const productVariants = ref([])
 const productAddons = ref([])
@@ -92,7 +96,7 @@ const menuOpen = ref(false)
 const toast = ref('')
 let toastTimer = null
 
-const user = ref(null)
+const { user, isLoggedIn, loadUser, logout } = useAuth()
 
 const menuItems = [
        { id: 'account', label: 'Minha conta', icon: 'person' },
@@ -139,7 +143,7 @@ function menuAction(item) {
               return
        }
 
-       if (!user.value) {
+       if (!isLoggedIn.value) {
               showToast('Você cria sua conta ao finalizar o primeiro pedido.')
               return
        }
@@ -150,6 +154,11 @@ function menuAction(item) {
 function onKeydown(event) {
        if (event.key === 'Escape') {
               menuOpen.value = false
+
+              if (checkoutOpen.value) {
+                     checkoutOpen.value = false
+                     return
+              }
 
               if (selectedProduct.value) closeProduct()
               if (showCart.value) showCart.value = false
@@ -462,13 +471,32 @@ function selectTab(id) {
 
 /* Checkout */
 function checkout() {
-       alert(
-              'O carrinho está pronto! A próxima etapa será integrar cadastro, endereço e finalização do pedido.'
-       )
+       if (!cart.value.length) return
+
+       showCart.value = false
+       checkoutOpen.value = true
+}
+
+function onOrderPlaced(order) {
+       checkoutOpen.value = false
+       cart.value = []
+
+       openTracking(order.id)
+}
+
+function onLogout() {
+       logout()
+
+       activeOrderId.value = null
+       localStorage.removeItem('lanchesystem-active-order')
+
+       menuOpen.value = false
+       showToast('Você saiu da conta.')
 }
 
 onMounted(() => {
        loadProducts()
+       loadUser()
 
        if (
               !delivery.value &&
@@ -787,7 +815,7 @@ onBeforeUnmount(() => {
                                                                       </button>
 
                                                                       <strong>{{ addonQuantity(addon.addonId)
-                                                                      }}</strong>
+                                                                             }}</strong>
 
                                                                       <button type="button"
                                                                              @click="updateAddon(addon, 1)" :disabled="addonQuantity(addon.addonId) >=
@@ -924,6 +952,11 @@ onBeforeUnmount(() => {
                      </section>
               </div>
 
+              <!-- FINALIZAR PEDIDO -->
+              <CheckoutSheet v-model:open="checkoutOpen" :cart="cart" :subtotal="cartTotal"
+                     :delivery-fee="store.deliveryFee" :prefill-address="delivery ? deliveryLabel.text : ''"
+                     :dark="isDark" @placed="onOrderPlaced" />
+
               <LocationSheet v-model:open="locationOpen" />
 
               <OrderTracking v-if="trackingOrderId" :order-id="trackingOrderId" :dark="isDark"
@@ -944,7 +977,7 @@ onBeforeUnmount(() => {
 
                                           <small>
                                                  {{
-                                                        user
+                                                        isLoggedIn
                                                                ? 'Seus dados ficam salvos aqui.'
                                                                : 'Você cria sua conta ao fazer o primeiro pedido.'
                                                  }}
@@ -981,6 +1014,12 @@ onBeforeUnmount(() => {
                                           <span class="drawer-label">
                                                  {{ isDark ? 'Tema claro' : 'Tema escuro' }}
                                           </span>
+                                   </button>
+
+                                   <button v-if="isLoggedIn" @click="onLogout">
+                                          <span class="material-symbols-rounded">logout</span>
+
+                                          <span class="drawer-label">Sair da conta</span>
                                    </button>
                             </div>
                      </aside>
