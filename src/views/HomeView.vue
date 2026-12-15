@@ -8,8 +8,12 @@ import OrderTracking from '../components/OrderTracking.vue'
 import { useAuth } from '../composables/useAuth'
 import { useDelivery } from '../composables/useDelivery'
 import api from '../services/api'
+import { getTrackingToken } from '../utils/order-push-storage'
 
-/* Dados da loja */
+/* ==========================================
+   DADOS DA LOJA
+========================================== */
+
 const store = {
        name: 'LancheSystem',
        tags: 'Lanches, Hambúrgueres, Porções',
@@ -22,8 +26,13 @@ const store = {
        whatsapp: '5585988462790'
 }
 
+/* ==========================================
+   PRODUTOS E CATEGORIAS
+========================================== */
+
 const products = ref([])
 const categories = ref([])
+
 const selectedCategory = ref('all')
 const selectedProduct = ref(null)
 
@@ -31,18 +40,27 @@ const search = ref('')
 const loading = ref(true)
 const errorMessage = ref('')
 
+/* ==========================================
+   CARRINHO
+========================================== */
+
 const cart = ref([])
 const showCart = ref(false)
 const checkoutOpen = ref(false)
 
 const productVariants = ref([])
 const productAddons = ref([])
+
 const selectedVariant = ref(null)
 const selectedAddons = ref([])
+
 const productQuantity = ref(1)
 const productNotes = ref('')
 
-/* Loja favorita */
+/* ==========================================
+   FAVORITOS E COMPARTILHAMENTO
+========================================== */
+
 const storeFavorite = ref(
        localStorage.getItem('lanchesystem-store-favorite') === '1'
 )
@@ -57,20 +75,33 @@ function toggleStoreFavorite() {
 }
 
 async function shareStore() {
-       const data = { title: store.name, url: window.location.href }
+       const data = {
+              title: store.name,
+              url: window.location.href
+       }
 
        if (navigator.share) {
               try {
                      await navigator.share(data)
               } catch {
-                     /* usuário cancelou */
+                     // Compartilhamento cancelado.
               }
-       } else {
-              await navigator.clipboard?.writeText(data.url)
+
+              return
+       }
+
+       try {
+              await navigator.clipboard.writeText(data.url)
+              showToast('Link da loja copiado!')
+       } catch {
+              showToast('Não foi possível copiar o link.')
        }
 }
 
-/* Entrega e localização */
+/* ==========================================
+   ENTREGA E LOCALIZAÇÃO
+========================================== */
+
 const {
        delivery,
        label: deliveryLabel,
@@ -86,31 +117,202 @@ const selectedDeliveryZoneId = computed(
 const prefillAddress = computed(
        () => delivery.value || null
 )
+
 const locationOpen = ref(false)
 
 watch(locationOpen, isOpen => {
-       if (!isOpen) localStorage.setItem('lanchesystem-location-asked', '1')
+       if (!isOpen) {
+              localStorage.setItem(
+                     'lanchesystem-location-asked',
+                     '1'
+              )
+       }
 })
 
-/* Acompanhamento do pedido */
-const trackingOrderId = ref(null)
-const activeOrderId = ref(localStorage.getItem('lanchesystem-active-order'))
+/* ==========================================
+   NOTIFICAÇÕES
+========================================== */
 
-function openTracking(orderId) {
-       if (orderId !== 'demo') {
-              activeOrderId.value = String(orderId)
-              localStorage.setItem('lanchesystem-active-order', String(orderId))
-       }
-
-       trackingOrderId.value = orderId
-}
-
-/* Menu lateral */
-const menuOpen = ref(false)
 const toast = ref('')
 let toastTimer = null
+let locationTimer = null
 
-const { user, isLoggedIn, loadUser, logout } = useAuth()
+function showToast(message) {
+       toast.value = message
+
+       clearTimeout(toastTimer)
+
+       toastTimer = setTimeout(() => {
+              toast.value = ''
+       }, 3500)
+}
+
+/* ==========================================
+   ACOMPANHAMENTO DE PEDIDOS
+========================================== */
+
+const trackingOrderId = ref(null)
+
+const trackingToken = ref(
+       localStorage.getItem('lanchesystem-active-order-token') || ''
+)
+
+const activeOrderId = ref(
+       localStorage.getItem('lanchesystem-active-order') || ''
+)
+
+/*
+ * Atualiza o endereço do navegador sem recarregar a página.
+ * O token permite que o cliente abra o acompanhamento
+ * diretamente pelo link público.
+ */
+
+function updateTrackingUrl(token = null) {
+       const url = new URL(window.location.href)
+
+       url.searchParams.delete('pushOrderId')
+       url.searchParams.delete('openTracking')
+
+       if (token) {
+              url.searchParams.set('tracking', token)
+       } else {
+              url.searchParams.delete('tracking')
+       }
+
+       window.history.replaceState({}, '', url.toString())
+}
+
+/*
+ * Abre o acompanhamento.
+ *
+ * Para pedidos normais, exige um token válido.
+ * Para links públicos, o ID pode ser apenas "public",
+ * pois a consulta é realizada utilizando o token.
+ */
+
+function openTracking(orderId, token = trackingToken.value) {
+       if (orderId === 'demo') {
+              trackingOrderId.value = 'demo'
+              return
+       }
+
+       if (!token) {
+              showToast(
+                     'Não foi possível localizar o link de acompanhamento.'
+              )
+              return
+       }
+
+       trackingOrderId.value = String(orderId || 'public')
+       trackingToken.value = token
+
+       activeOrderId.value = String(orderId || 'public')
+
+       localStorage.setItem(
+              'lanchesystem-active-order',
+              activeOrderId.value
+       )
+
+       localStorage.setItem(
+              'lanchesystem-active-order-token',
+              token
+       )
+
+       updateTrackingUrl(token)
+}
+
+/*
+ * Fecha somente a visualização.
+ * Não apaga o pedido salvo no navegador.
+ */
+
+function closeTracking() {
+       trackingOrderId.value = null
+
+       updateTrackingUrl()
+}
+
+/*
+ * Recupera o acompanhamento ao abrir a aplicação.
+ *
+ * Prioridade:
+ * 1. Token recebido pela URL.
+ * 2. Último pedido salvo no navegador.
+ */
+
+
+async function restoreTracking() {
+       const params = new URLSearchParams(window.location.search)
+
+       const publicToken = params.get('tracking')
+       const pushOrderId = params.get('pushOrderId')
+
+       // 1. Notificação push: recupera o token pelo ID.
+       // O token nunca é enviado pelo Service Worker.
+       if (pushOrderId) {
+              try {
+                     const savedToken = await getTrackingToken(pushOrderId)
+
+                     if (!savedToken) {
+                            showToast(
+                                   'Não foi possível recuperar o acompanhamento deste pedido neste dispositivo.'
+                            )
+                            return
+                     }
+
+                     openTracking(pushOrderId, savedToken)
+                     return
+              } catch (error) {
+                     console.error(
+                            '[PUSH] Erro ao recuperar token:',
+                            error
+                     )
+
+                     showToast(
+                            'Não foi possível abrir o pedido pela notificação.'
+                     )
+                     return
+              } finally {
+                     const url = new URL(window.location.href)
+
+                     url.searchParams.delete('pushOrderId')
+
+                     window.history.replaceState(
+                            {},
+                            '',
+                            url.toString()
+                     )
+              }
+       }
+
+       // 2. Link público de acompanhamento.
+       if (publicToken) {
+              openTracking('public', publicToken)
+              return
+       }
+
+       // 3. Recupera os dados para "Meus pedidos",
+       // sem abrir o acompanhamento automaticamente.
+       trackingToken.value =
+              localStorage.getItem('lanchesystem-active-order-token') || ''
+
+       activeOrderId.value =
+              localStorage.getItem('lanchesystem-active-order') || ''
+}
+
+
+/* ==========================================
+   MENU LATERAL E AUTENTICAÇÃO
+========================================== */
+
+const menuOpen = ref(false)
+
+const {
+       user,
+       isLoggedIn,
+       loadUser,
+       logout
+} = useAuth()
 
 const menuItems = [
        { id: 'account', label: 'Minha conta', icon: 'person' },
@@ -119,13 +321,6 @@ const menuItems = [
        { id: 'about', label: 'Sobre a loja', icon: 'storefront' },
        { id: 'whatsapp', label: 'Falar com a loja', icon: 'chat' }
 ]
-
-function showToast(message) {
-       toast.value = message
-
-       clearTimeout(toastTimer)
-       toastTimer = setTimeout(() => (toast.value = ''), 3500)
-}
 
 function openWhatsapp() {
        const text = encodeURIComponent(
@@ -147,39 +342,70 @@ function menuAction(item) {
        }
 
        if (item.id === 'about') {
-              showToast('Em breve: horário, endereço e formas de pagamento.')
+              showToast(
+                     'Em breve: horário, endereço e formas de pagamento.'
+              )
               return
        }
 
-       if (item.id === 'orders' && activeOrderId.value) {
+       if (item.id === 'orders') {
               menuOpen.value = false
-              openTracking(activeOrderId.value)
+
+              if (activeOrderId.value && trackingToken.value) {
+                     openTracking(
+                            activeOrderId.value,
+                            trackingToken.value
+                     )
+                     return
+              }
+
+              showToast('Você ainda não possui pedidos para acompanhar.')
               return
        }
 
        if (!isLoggedIn.value) {
-              showToast('Você cria sua conta ao finalizar o primeiro pedido.')
+              showToast(
+                     'Você cria sua conta ao finalizar o primeiro pedido.'
+              )
               return
        }
 
        showToast('Em breve.')
 }
 
+/* ==========================================
+   TECLADO
+========================================== */
+
 function onKeydown(event) {
-       if (event.key === 'Escape') {
-              menuOpen.value = false
+       if (event.key !== 'Escape') return
 
-              if (checkoutOpen.value) {
-                     checkoutOpen.value = false
-                     return
-              }
+       menuOpen.value = false
 
-              if (selectedProduct.value) closeProduct()
-              if (showCart.value) showCart.value = false
+       if (trackingOrderId.value) {
+              closeTracking()
+              return
+       }
+
+       if (checkoutOpen.value) {
+              checkoutOpen.value = false
+              return
+       }
+
+       if (selectedProduct.value) {
+              closeProduct()
+              return
+       }
+
+       if (showCart.value) {
+              showCart.value = false
        }
 }
 
-/* Navegação inferior */
+/* ==========================================
+   NAVEGAÇÃO INFERIOR
+========================================== */
+
 const activeTab = ref('home')
 const searchInput = ref(null)
 
@@ -194,7 +420,11 @@ function goToTab(item) {
        activeTab.value = item.id
 
        if (item.id === 'home') {
-              window.scrollTo({ top: 0, behavior: 'smooth' })
+              window.scrollTo({
+                     top: 0,
+                     behavior: 'smooth'
+              })
+
               return
        }
 
@@ -204,24 +434,40 @@ function goToTab(item) {
                      block: 'center'
               })
 
-              searchInput.value?.focus({ preventScroll: true })
+              searchInput.value?.focus({
+                     preventScroll: true
+              })
+
               return
        }
 
        menuAction(item)
 }
 
-/* Tema */
+/* ==========================================
+   TEMA
+========================================== */
+
 const theme = ref(
        localStorage.getItem('lanchesystem-theme') || 'light'
 )
 
-const isDark = computed(() => theme.value === 'dark')
+const isDark = computed(
+       () => theme.value === 'dark'
+)
 
 function toggleTheme() {
        theme.value = isDark.value ? 'light' : 'dark'
-       localStorage.setItem('lanchesystem-theme', theme.value)
+
+       localStorage.setItem(
+              'lanchesystem-theme',
+              theme.value
+       )
 }
+
+/* ==========================================
+   FORMATAÇÃO
+========================================== */
 
 function formatPrice(value) {
        return Number(value || 0).toLocaleString('pt-BR', {
@@ -230,7 +476,10 @@ function formatPrice(value) {
        })
 }
 
-/* Produtos */
+/* ==========================================
+   FILTROS E PRODUTOS
+========================================== */
+
 const featuredProducts = computed(() =>
        products.value.filter(product => product.isFeatured)
 )
@@ -239,13 +488,22 @@ const tabs = computed(() => {
        const list = []
 
        if (featuredProducts.value.length) {
-              list.push({ id: 'featured', name: 'Recomendados' })
+              list.push({
+                     id: 'featured',
+                     name: 'Recomendados'
+              })
        }
 
-       list.push({ id: 'all', name: 'Todos' })
+       list.push({
+              id: 'all',
+              name: 'Todos'
+       })
 
        categories.value.forEach(category => {
-              list.push({ id: category.id, name: category.name })
+              list.push({
+                     id: category.id,
+                     name: category.name
+              })
        })
 
        return list
@@ -255,7 +513,9 @@ const filteredProducts = computed(() => {
        let result = products.value
 
        if (selectedCategory.value === 'featured') {
-              result = result.filter(product => product.isFeatured)
+              result = result.filter(
+                     product => product.isFeatured
+              )
        } else if (selectedCategory.value !== 'all') {
               result = result.filter(
                      product => product.categoryId === selectedCategory.value
@@ -276,22 +536,44 @@ const filteredProducts = computed(() => {
 })
 
 const sectionTitle = computed(() => {
-       if (search.value) return 'Resultados da pesquisa'
-       if (selectedCategory.value === 'featured') return 'Recomendados para você'
-       if (selectedCategory.value === 'all') return 'Cardápio completo'
+       if (search.value) {
+              return 'Resultados da pesquisa'
+       }
+
+       if (selectedCategory.value === 'featured') {
+              return 'Recomendados para você'
+       }
+
+       if (selectedCategory.value === 'all') {
+              return 'Cardápio completo'
+       }
 
        return categories.value.find(
               category => category.id === selectedCategory.value
        )?.name
 })
 
+/* ==========================================
+   CARRINHO - VALORES
+========================================== */
+
 const cartQuantity = computed(() =>
-       cart.value.reduce((total, item) => total + item.quantity, 0)
+       cart.value.reduce(
+              (total, item) => total + item.quantity,
+              0
+       )
 )
 
 const cartTotal = computed(() =>
-       cart.value.reduce((total, item) => total + item.total, 0)
+       cart.value.reduce(
+              (total, item) => total + item.total,
+              0
+       )
 )
+
+/* ==========================================
+   CARREGAMENTO DO CARDÁPIO
+========================================== */
 
 async function loadProducts() {
        loading.value = true
@@ -313,13 +595,20 @@ async function loadProducts() {
                      }
               })
 
-              categories.value = [...categoryMap.values()]
+              categories.value = [
+                     ...categoryMap.values()
+              ]
 
               if (featuredProducts.value.length) {
                      selectedCategory.value = 'featured'
+              } else {
+                     selectedCategory.value = 'all'
               }
        } catch (error) {
-              console.error('Erro ao carregar produtos:', error)
+              console.error(
+                     'Erro ao carregar produtos:',
+                     error
+              )
 
               errorMessage.value =
                      'Não foi possível carregar o cardápio. Tente novamente.'
@@ -328,7 +617,10 @@ async function loadProducts() {
        }
 }
 
-/* Detalhes do produto */
+/* ==========================================
+   DETALHES DO PRODUTO
+========================================== */
+
 async function openProduct(product) {
        selectedProduct.value = product
 
@@ -350,7 +642,11 @@ async function openProduct(product) {
                      )
               } else {
                      requests.push(
-                            Promise.resolve({ data: { data: [] } })
+                            Promise.resolve({
+                                   data: {
+                                          data: []
+                                   }
+                            })
                      )
               }
 
@@ -358,17 +654,30 @@ async function openProduct(product) {
                      api.get(`/products/${product.id}/addons`)
               )
 
-              const [variantsResponse, addonsResponse] =
-                     await Promise.all(requests)
+              const [
+                     variantsResponse,
+                     addonsResponse
+              ] = await Promise.all(requests)
 
-              productVariants.value = variantsResponse.data.data || []
-              productAddons.value = addonsResponse.data.data || []
+              productVariants.value =
+                     variantsResponse.data.data || []
+
+              productAddons.value =
+                     addonsResponse.data.data || []
 
               if (productVariants.value.length) {
-                     selectedVariant.value = productVariants.value[0]
+                     selectedVariant.value =
+                            productVariants.value[0]
               }
        } catch (error) {
-              console.error('Erro ao carregar detalhes:', error)
+              console.error(
+                     'Erro ao carregar detalhes:',
+                     error
+              )
+
+              showToast(
+                     'Não foi possível carregar todas as opções do produto.'
+              )
        }
 }
 
@@ -387,7 +696,11 @@ function updateAddon(addon, amount) {
 
        const min = addon.minQuantity || 0
        const max = addon.maxQuantity || 99
-       const next = Math.max(min, Math.min(max, current + amount))
+
+       const next = Math.max(
+              min,
+              Math.min(max, current + amount)
+       )
 
        selectedAddons.value = selectedAddons.value.filter(
               item => item.addonId !== addon.addonId
@@ -400,6 +713,10 @@ function updateAddon(addon, amount) {
               })
        }
 }
+
+/* ==========================================
+   PREÇO DO PRODUTO SELECIONADO
+========================================== */
 
 const selectedProductPrice = computed(() => {
        if (!selectedProduct.value) return 0
@@ -414,10 +731,13 @@ const selectedProductPrice = computed(() => {
                             item => item.addonId === selected.addonId
                      )
 
-                     if (!addon || addon.isIncluded) return total
+                     if (!addon || addon.isIncluded) {
+                            return total
+                     }
 
                      return total + (
-                            Number(addon.price || 0) * selected.quantity
+                            Number(addon.price || 0) *
+                            selected.quantity
                      )
               },
               0
@@ -425,6 +745,10 @@ const selectedProductPrice = computed(() => {
 
        return basePrice + addonsPrice
 })
+
+/* ==========================================
+   ADICIONAR AO CARRINHO
+========================================== */
 
 function addToCart() {
        if (!selectedProduct.value) return
@@ -463,18 +787,28 @@ function addToCart() {
        })
 
        closeProduct()
+
+       showToast('Produto adicionado ao carrinho!')
 }
 
 function removeCartItem(id) {
-       cart.value = cart.value.filter(item => item.id !== id)
+       cart.value = cart.value.filter(
+              item => item.id !== id
+       )
 }
 
 function changeCartQuantity(id, amount) {
-       const item = cart.value.find(item => item.id === id)
+       const item = cart.value.find(
+              item => item.id === id
+       )
 
        if (!item) return
 
-       item.quantity = Math.max(1, item.quantity + amount)
+       item.quantity = Math.max(
+              1,
+              item.quantity + amount
+       )
+
        item.total = item.unitPrice * item.quantity
 }
 
@@ -483,7 +817,10 @@ function selectTab(id) {
        search.value = ''
 }
 
-/* Checkout */
+/* ==========================================
+   CHECKOUT
+========================================== */
+
 function checkout() {
        if (!cart.value.length) return
 
@@ -491,33 +828,92 @@ function checkout() {
        checkoutOpen.value = true
 }
 
-function onOrderPlaced(order) {
+/*
+ * Normaliza o retorno do CheckoutSheet.
+ *
+ * Aceita:
+ * { id, trackingToken }
+ *
+ * E também:
+ * { order: { id }, trackingToken }
+ */
+
+function onOrderPlaced(payload) {
        checkoutOpen.value = false
+
        cart.value = []
 
-       openTracking(order.id)
+       const result = payload?.data || payload || {}
+
+       const order = result.order || result
+
+       const token =
+              result.trackingToken ||
+              order.trackingToken
+
+       if (!order.id || !token) {
+              console.error(
+                     'Retorno do pedido sem dados de acompanhamento:',
+                     payload
+              )
+
+              showToast(
+                     'Pedido realizado, mas não foi possível abrir o acompanhamento.'
+              )
+
+              return
+       }
+
+       openTracking(
+              order.id,
+              token
+       )
 }
+
+/* ==========================================
+   LOGOUT
+========================================== */
 
 function onLogout() {
        logout()
 
-       activeOrderId.value = null
-       localStorage.removeItem('lanchesystem-active-order')
+       activeOrderId.value = ''
+       trackingToken.value = ''
+       trackingOrderId.value = null
+
+       localStorage.removeItem(
+              'lanchesystem-active-order'
+       )
+
+       localStorage.removeItem(
+              'lanchesystem-active-order-token'
+       )
+
+       updateTrackingUrl()
 
        menuOpen.value = false
+
        showToast('Você saiu da conta.')
 }
+
+/* ==========================================
+   CICLO DE VIDA
+========================================== */
 
 onMounted(() => {
        loadProducts()
        loadUser()
        loadDeliveryZones()
 
+       restoreTracking()
+
        if (
               !delivery.value &&
               !localStorage.getItem('lanchesystem-location-asked')
        ) {
-              setTimeout(() => (locationOpen.value = true), 700)
+              locationTimer = setTimeout(() => {
+                     locationOpen.value = true
+              }, 700)
        }
 
        if (
@@ -527,12 +923,20 @@ onMounted(() => {
               openTracking('demo')
        }
 
-       window.addEventListener('keydown', onKeydown)
+       window.addEventListener(
+              'keydown',
+              onKeydown
+       )
 })
 
 onBeforeUnmount(() => {
-       window.removeEventListener('keydown', onKeydown)
+       window.removeEventListener(
+              'keydown',
+              onKeydown
+       )
+
        clearTimeout(toastTimer)
+       clearTimeout(locationTimer)
 })
 </script>
 
@@ -974,8 +1378,8 @@ onBeforeUnmount(() => {
 
               <LocationSheet v-model:open="locationOpen" />
 
-              <OrderTracking v-if="trackingOrderId" :order-id="trackingOrderId" :dark="isDark"
-                     :store-whatsapp="store.whatsapp" @close="trackingOrderId = null" />
+              <OrderTracking v-if="trackingOrderId" :order-id="trackingOrderId" :tracking-token="trackingToken"
+                     :dark="isDark" :store-whatsapp="store.whatsapp" @close="closeTracking" />
 
               <!-- MENU LATERAL -->
               <div v-if="menuOpen" class="drawer-overlay" @click.self="menuOpen = false">

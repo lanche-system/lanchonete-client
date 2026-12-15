@@ -1,27 +1,84 @@
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {
+       computed,
+       nextTick,
+       onBeforeUnmount,
+       onMounted,
+       ref,
+       watch
+} from 'vue'
+
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
+
 import { useOrderTracking } from '../composables/useOrderTracking'
+import { useOrderPush } from '../composables/useOrderPush'
 
 const props = defineProps({
-       orderId: { type: [String, Number], required: true },
+       orderId: {
+              type: [String, Number],
+              default: ''
+       },
+
+       trackingToken: {
+              type: String,
+              default: ''
+       },
+
        dark: Boolean,
-       storeWhatsapp: { type: String, default: '' }
+
+       storeWhatsapp: {
+              type: String,
+              default: ''
+       }
 })
 
 const emit = defineEmits(['close'])
 
-const { order, loading, error, start } = useOrderTracking(props.orderId)
+/* =====================================================
+   ACOMPANHAMENTO
+===================================================== */
+
+const trackingCredential = computed(() => {
+       if (props.trackingToken) return props.trackingToken
+
+       if (String(props.orderId) === 'demo') return 'demo'
+
+       return localStorage.getItem(
+              'lanchesystem-active-order-token'
+       ) || ''
+})
+
+const {
+       order,
+       loading,
+       error,
+       start
+} = useOrderTracking(trackingCredential)
+
+const {
+       supported: pushSupported,
+       permission: pushPermission,
+       enabled: pushEnabled,
+       loading: pushLoading,
+       error: pushError,
+       enable: enablePush,
+       disable: disablePush
+} = useOrderPush({
+       token: trackingCredential,
+       order
+})
 
 const detailsOpen = ref(false)
 const mapEl = ref(null)
 
-/* Relógio para a contagem regressiva */
+/* Relógio */
 const now = ref(Date.now())
 let clock = null
 
-/* ---------- Formatação ---------- */
+/* =====================================================
+   FORMATAÇÃO
+===================================================== */
 
 function formatPrice(value) {
        return Number(value || 0).toLocaleString('pt-BR', {
@@ -33,144 +90,275 @@ function formatPrice(value) {
 function formatTime(value) {
        if (!value) return ''
 
-       return new Date(value).toLocaleTimeString('pt-BR', {
+       const date = new Date(value)
+
+       if (Number.isNaN(date.getTime())) return ''
+
+       return date.toLocaleTimeString('pt-BR', {
               hour: '2-digit',
               minute: '2-digit'
        })
 }
 
-function whatsappLink(phone, text = '') {
+function whatsappLink(phone, message = '') {
        let digits = String(phone || '').replace(/\D/g, '')
 
        if (!digits) return ''
-       if (digits.length <= 11) digits = `55${digits}`
 
-       return `https://wa.me/${digits}${text ? `?text=${encodeURIComponent(text)}` : ''}`
+       if (digits.length <= 11) {
+              digits = `55${digits}`
+       }
+
+       return `https://wa.me/${digits}${message
+              ? `?text=${encodeURIComponent(message)}`
+              : ''
+              }`
 }
 
-/* ---------- Estado do pedido ---------- */
+/* =====================================================
+   STATUS DO PEDIDO
+===================================================== */
 
 const STEPS = [
-       { key: 'confirmed', label: 'Pedido confirmado', at: 'confirmedAt', icon: 'receipt_long' },
-       { key: 'preparing', label: 'Preparando seu pedido', at: 'preparingAt', icon: 'restaurant' },
-       { key: 'on_the_way', label: 'A caminho', at: 'onTheWayAt', icon: 'two_wheeler' },
-       { key: 'delivered', label: 'Entregue', at: 'deliveredAt', icon: 'home' }
+       {
+              key: 'confirmed',
+              label: 'Pedido confirmado',
+              at: 'confirmedAt',
+              icon: 'receipt_long'
+       },
+       {
+              key: 'preparing',
+              label: 'Preparando seu pedido',
+              at: 'preparingAt',
+              icon: 'restaurant'
+       },
+       {
+              key: 'ready',
+              label: 'Pedido pronto',
+              at: 'readyAt',
+              icon: 'check_circle'
+       },
+       {
+              key: 'on_the_way',
+              label: 'A caminho',
+              at: 'onTheWayAt',
+              icon: 'two_wheeler'
+       },
+       {
+              key: 'delivered',
+              label: 'Entregue',
+              at: 'deliveredAt',
+              icon: 'home'
+       }
 ]
 
-const status = computed(() => order.value?.status)
-const isActive = computed(() => !['delivered', 'canceled'].includes(status.value))
-const statusIndex = computed(() => STEPS.findIndex(step => step.key === status.value))
+const status = computed(() => order.value?.status || 'pending')
 
-const steps = computed(() =>
-       STEPS.map((step, index) => {
-              const state =
-                     status.value === 'delivered' || index < statusIndex.value
-                            ? 'done'
-                            : index === statusIndex.value
-                                   ? 'current'
-                                   : 'pending'
+const isCanceled = computed(() => status.value === 'canceled')
 
-              return { ...step, state, time: formatTime(order.value?.timeline?.[step.at]) }
-       })
+const isDelivered = computed(() => status.value === 'delivered')
+
+const isActive = computed(() =>
+       !isCanceled.value && !isDelivered.value
 )
 
-const headline = computed(() => {
-       const courierName = order.value?.courier?.name?.split(' ')[0]
+const isDelivery = computed(() =>
+       order.value?.fulfillment === 'DELIVERY'
+)
 
+const isPickup = computed(() =>
+       order.value?.fulfillment === 'PICKUP'
+)
+
+const statusIndex = computed(() =>
+       STEPS.findIndex(step => step.key === status.value)
+)
+
+const steps = computed(() => {
+       const availableSteps = STEPS.filter(step => {
+              return isDelivery.value ||
+                     step.key !== 'on_the_way'
+       })
+
+       const currentIndex = availableSteps.findIndex(
+              step => step.key === status.value
+       )
+
+       return availableSteps.map((step, index) => {
+              let state = 'pending'
+
+              if (isCanceled.value) {
+                     state = 'pending'
+              } else if (isDelivered.value) {
+                     state = 'done'
+              } else if (currentIndex >= 0) {
+                     if (index < currentIndex) {
+                            state = 'done'
+                     } else if (index === currentIndex) {
+                            state = 'current'
+                     }
+              }
+
+              return {
+                     ...step,
+                     state,
+                     time: formatTime(
+                            order.value?.timeline?.[step.at]
+                     )
+              }
+       })
+})
+
+/* =====================================================
+   MENSAGENS DO STATUS
+===================================================== */
+
+const headline = computed(() => {
        switch (status.value) {
+              case 'pending':
+                     return {
+                            title: 'Pedido recebido!',
+                            text: 'Estamos aguardando a confirmação da loja.'
+                     }
+
               case 'confirmed':
-                     return { title: 'Pedido confirmado! ✅', text: 'A loja recebeu seu pedido e já vai começar a preparar.' }
+                     return {
+                            title: 'Pedido confirmado! ',
+                            text: 'A loja recebeu seu pedido e já vai começar a preparar.'
+                     }
+
               case 'preparing':
-                     return { title: 'Preparando! 🍳', text: 'Seu pedido está sendo feito com todo o cuidado.' }
+                     return {
+                            title: 'Preparando! ',
+                            text: 'Seu pedido está sendo feito com todo o cuidado.'
+                     }
+
+              case 'ready':
+                     return {
+                            title: 'Pedido pronto!',
+                            text: isDelivery.value
+                                   ? 'Seu pedido está pronto e aguardando a saída para entrega.'
+                                   : 'Seu pedido está pronto! Pode vir retirar.'
+                     }
+
               case 'on_the_way':
                      return {
-                            title: 'A caminho! 🚀',
-                            text: courierName
-                                   ? `${courierName} está a caminho com o seu pedido.`
-                                   : 'Seu pedido saiu para entrega.'
+                            title: 'A caminho!',
+                            text: 'Seu pedido saiu para entrega.'
                      }
+
               case 'delivered':
-                     return { title: 'Entregue! 🎉', text: 'Bom apetite! Esperamos que você goste.' }
+                     return {
+                            title: 'Entregue!',
+                            text: 'Bom apetite! Esperamos que você goste.'
+                     }
+
               case 'canceled':
-                     return { title: 'Pedido cancelado', text: 'Se precisar, fale com a loja pelo botão Ajuda.' }
+                     return {
+                            title: 'Pedido cancelado',
+                            text: 'Se precisar, fale com a loja pelo botão Ajuda.'
+                     }
+
               default:
-                     return { title: 'Carregando…', text: '' }
+                     return {
+                            title: 'Carregando...',
+                            text: 'Estamos buscando as informações do seu pedido.'
+                     }
        }
 })
 
-const heroIcon = computed(
-       () =>
-              ({
-                     confirmed: 'receipt_long',
-                     preparing: 'restaurant',
-                     on_the_way: 'two_wheeler',
-                     delivered: 'celebration',
-                     canceled: 'cancel'
-              })[status.value] || 'receipt_long'
-)
+const heroIcon = computed(() => {
+       const icons = {
+              pending: 'schedule',
+              confirmed: 'receipt_long',
+              preparing: 'restaurant',
+              ready: 'check_circle',
+              on_the_way: 'two_wheeler',
+              delivered: 'celebration',
+              canceled: 'cancel'
+       }
+
+       return icons[status.value] || 'receipt_long'
+})
+
+/* =====================================================
+   PREVISÃO
+===================================================== */
 
 const etaMinutes = computed(() => {
        if (!order.value?.estimatedArrival) return null
 
-       const diff = new Date(order.value.estimatedArrival).getTime() - now.value
+       const diff =
+              new Date(order.value.estimatedArrival).getTime() -
+              now.value
+
+       if (!Number.isFinite(diff)) return null
 
        return Math.max(0, Math.ceil(diff / 60000))
 })
 
-const arrivalTime = computed(() => formatTime(order.value?.estimatedArrival))
-
-/* ---------- Contato ---------- */
-
-const courier = computed(() => order.value?.courier || null)
-
-const person = computed(() =>
-       courier.value
-              ? { name: courier.value.name, role: 'Seu entregador' }
-              : { name: order.value?.store?.name || 'Loja', role: 'Preparando seu pedido' }
+const arrivalTime = computed(() =>
+       formatTime(order.value?.estimatedArrival)
 )
 
-const initials = computed(() =>
-       (person.value.name || '?')
-              .split(' ')
-              .map(part => part[0])
-              .slice(0, 2)
-              .join('')
-              .toUpperCase()
+/* =====================================================
+   CONTATO COM A LOJA
+===================================================== */
+
+const storeName = computed(() =>
+       order.value?.store?.name || 'LancheSystem'
 )
 
-const callHref = computed(() => {
-       const phone = String(courier.value?.phone || '').replace(/\D/g, '')
-
-       return phone ? `tel:+${phone.length <= 11 ? `55${phone}` : phone}` : ''
-})
+const helpMessage = computed(() =>
+       `Olá! Preciso de ajuda com o pedido ${order.value?.code ||
+       order.value?.orderNumber ||
+       order.value?.id ||
+       props.orderId
+       }.`
+)
 
 const chatHref = computed(() =>
-       whatsappLink(
-              courier.value?.phone || props.storeWhatsapp,
-              `Olá! Sobre o pedido #${order.value?.code || order.value?.id}`
-       )
+       whatsappLink(props.storeWhatsapp, helpMessage.value)
 )
 
 function openHelp() {
-       const link = whatsappLink(
-              props.storeWhatsapp,
-              `Olá! Preciso de ajuda com o pedido #${order.value?.code || props.orderId}`
-       )
+       if (!chatHref.value) return
 
-       if (link) window.open(link, '_blank', 'noopener')
+       window.open(
+              chatHref.value,
+              '_blank',
+              'noopener,noreferrer'
+       )
 }
 
-/* ---------- Detalhes ---------- */
+/* =====================================================
+   DETALHES DO PEDIDO
+===================================================== */
 
 const itemsCount = computed(() =>
-       (order.value?.items || []).reduce((total, item) => total + Number(item.quantity || 1), 0)
+       (order.value?.items || []).reduce(
+              (total, item) => total + Number(item.quantity || 1),
+              0
+       )
 )
 
 function addonText(addon) {
-       return typeof addon === 'string' ? addon : `${addon.quantity || 1}x ${addon.name}`
+       if (typeof addon === 'string') return addon
+
+       return `${addon.quantity || 1}x ${addon.name}`
 }
 
-/* ---------- Mapa (Leaflet + OpenStreetMap/CARTO) ---------- */
+/* =====================================================
+   MAPA - ROTA FIXA
+   Loja -> Cliente
+
+   Não existe rastreamento GPS do entregador.
+===================================================== */
+
+const STORE_LOCATION = {
+       lat: -3.8546111,
+       lng: -38.4575278
+}
 
 const TILES = {
        light: 'https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png',
@@ -180,92 +368,197 @@ const TILES = {
 let map = null
 let tiles = null
 let storeMarker = null
-let destMarker = null
-let courierMarker = null
-let doneLine = null
-let restLine = null
+let destinationMarker = null
+let routeLine = null
 let fitted = false
+
+const hasValidCoordinates = computed(() => {
+       const destination = order.value?.destination
+
+       if (!destination) return false
+
+       const lat = Number(destination.lat)
+       const lng = Number(destination.lng)
+
+       return (
+              Number.isFinite(lat) &&
+              Number.isFinite(lng) &&
+              lat >= -90 &&
+              lat <= 90 &&
+              lng >= -180 &&
+              lng <= 180 &&
+              !(lat === 0 && lng === 0)
+       )
+})
+
+const showMap = computed(() =>
+       isDelivery.value &&
+       hasValidCoordinates.value
+)
+
+const mapUnavailableMessage = computed(() => {
+       if (isPickup.value) {
+              return 'Seu pedido será retirado na loja.'
+       }
+
+       if (!isDelivery.value) {
+              return ''
+       }
+
+       return 'O mapa estará disponível quando as coordenadas do endereço forem cadastradas.'
+})
 
 function pin(kind, icon) {
        return L.divIcon({
               className: '',
-              html: `<div class="map-pin ${kind}"><span class="material-symbols-rounded filled">${icon}</span></div>`,
+              html: `
+                     <div class="map-pin ${kind}">
+                            <span class="material-symbols-rounded filled">
+                                   ${icon}
+                            </span>
+                     </div>
+              `,
               iconSize: [42, 42],
               iconAnchor: [21, 21]
        })
 }
 
+function destroyMap() {
+       if (map) {
+              map.remove()
+       }
+
+       map = null
+       tiles = null
+       storeMarker = null
+       destinationMarker = null
+       routeLine = null
+       fitted = false
+}
+
 function ensureMap() {
-       if (map || !mapEl.value) return
+       if (map || !mapEl.value || !showMap.value) return
 
-       const { store, destination } = order.value || {}
+       const destination = order.value.destination
 
-       if (store?.lat == null || destination?.lat == null) return
+       const from = [
+              STORE_LOCATION.lat,
+              STORE_LOCATION.lng
+       ]
+
+       const to = [
+              Number(destination.lat),
+              Number(destination.lng)
+       ]
 
        const accent =
-              getComputedStyle(mapEl.value).getPropertyValue('--accent').trim() || '#D6175E'
+              getComputedStyle(mapEl.value)
+                     .getPropertyValue('--accent')
+                     .trim() || '#D6175E'
 
-       map = L.map(mapEl.value, { zoomControl: false }).setView([store.lat, store.lng], 14)
+       map = L.map(mapEl.value, {
+              zoomControl: false,
+              scrollWheelZoom: false
+       })
 
        map.attributionControl.setPrefix(false)
 
-       tiles = L.tileLayer(props.dark ? TILES.dark : TILES.light, {
-              maxZoom: 19,
-              subdomains: 'abcd',
-              attribution: '© OpenStreetMap · © CARTO'
+       tiles = L.tileLayer(
+              props.dark ? TILES.dark : TILES.light,
+              {
+                     maxZoom: 19,
+                     subdomains: 'abcd',
+                     attribution: '© OpenStreetMap · © CARTO'
+              }
+       ).addTo(map)
+
+       storeMarker = L.marker(from, {
+              icon: pin('store', 'storefront'),
+              keyboard: false
        }).addTo(map)
 
-       restLine = L.polyline([], { color: accent, weight: 4, dashArray: '2 9', lineCap: 'round' }).addTo(map)
-       doneLine = L.polyline([], { color: accent, weight: 5, lineCap: 'round' }).addTo(map)
+       destinationMarker = L.marker(to, {
+              icon: pin('dest', 'home'),
+              keyboard: false
+       }).addTo(map)
 
-       storeMarker = L.marker([store.lat, store.lng], { icon: pin('store', 'storefront'), keyboard: false }).addTo(map)
-       destMarker = L.marker([destination.lat, destination.lng], { icon: pin('dest', 'home'), keyboard: false }).addTo(map)
+       routeLine = L.polyline(
+              [from, to],
+              {
+                     color: accent,
+                     weight: 5,
+                     opacity: 0.85,
+                     lineCap: 'round',
+                     lineJoin: 'round'
+              }
+       ).addTo(map)
 
-       setTimeout(() => map?.invalidateSize(), 150)
+       map.fitBounds(
+              L.latLngBounds([from, to]),
+              {
+                     padding: [55, 55],
+                     maxZoom: 16
+              }
+       )
+
+       fitted = true
+
+       setTimeout(() => {
+              map?.invalidateSize()
+       }, 150)
 }
 
 function recenter() {
-       if (!map || !order.value) return
+       if (!map || !showMap.value) return
 
-       const { store, destination } = order.value
-       const points = [[store.lat, store.lng], [destination.lat, destination.lng]]
+       const destination = order.value.destination
 
-       if (courierMarker) points.push(courierMarker.getLatLng())
+       const points = [
+              [
+                     STORE_LOCATION.lat,
+                     STORE_LOCATION.lng
+              ],
+              [
+                     Number(destination.lat),
+                     Number(destination.lng)
+              ]
+       ]
 
-       map.fitBounds(L.latLngBounds(points), { padding: [60, 60], maxZoom: 16 })
+       map.fitBounds(
+              L.latLngBounds(points),
+              {
+                     padding: [55, 55],
+                     maxZoom: 16
+              }
+       )
 }
 
 function updateMap() {
+       if (!showMap.value || !mapEl.value) {
+              destroyMap()
+              return
+       }
+
        ensureMap()
 
        if (!map) return
 
-       const { store, destination, courier: c, status: s } = order.value
+       const destination = order.value.destination
 
-       const from = [store.lat, store.lng]
-       const to = [destination.lat, destination.lng]
-       const courierPoint = s === 'on_the_way' && c?.lat != null ? [c.lat, c.lng] : null
+       const from = [
+              STORE_LOCATION.lat,
+              STORE_LOCATION.lng
+       ]
 
-       if (courierPoint) {
-              if (courierMarker) {
-                     courierMarker.setLatLng(courierPoint)
-              } else {
-                     courierMarker = L.marker(courierPoint, {
-                            icon: pin('courier', 'two_wheeler'),
-                            zIndexOffset: 500,
-                            keyboard: false
-                     }).addTo(map)
-              }
+       const to = [
+              Number(destination.lat),
+              Number(destination.lng)
+       ]
 
-              doneLine.setLatLngs([from, courierPoint])
-              restLine.setLatLngs([courierPoint, to])
-       } else {
-              courierMarker?.remove()
-              courierMarker = null
+       storeMarker?.setLatLng(from)
+       destinationMarker?.setLatLng(to)
 
-              doneLine.setLatLngs([])
-              restLine.setLatLngs([from, to])
-       }
+       routeLine?.setLatLngs([from, to])
 
        if (!fitted) {
               recenter()
@@ -273,25 +566,47 @@ function updateMap() {
        }
 }
 
-watch(order, async () => {
+/* Atualiza o mapa quando o pedido mudar */
+watch(
+       () => [
+              order.value?.fulfillment,
+              order.value?.destination?.lat,
+              order.value?.destination?.lng
+       ],
+       async () => {
+              await nextTick()
+              updateMap()
+       }
+)
+
+/* Atualiza o tema */
+watch(
+       () => props.dark,
+       isDark => {
+              tiles?.setUrl(
+                     isDark ? TILES.dark : TILES.light
+              )
+       }
+)
+
+/* =====================================================
+   CICLO DE VIDA
+===================================================== */
+
+onMounted(async () => {
+       start()
+
+       clock = setInterval(() => {
+              now.value = Date.now()
+       }, 1000)
+
        await nextTick()
        updateMap()
 })
 
-watch(
-       () => props.dark,
-       isDark => tiles?.setUrl(isDark ? TILES.dark : TILES.light)
-)
-
-onMounted(() => {
-       start()
-       clock = setInterval(() => (now.value = Date.now()), 1000)
-})
-
 onBeforeUnmount(() => {
        clearInterval(clock)
-       map?.remove()
-       map = null
+       destroyMap()
 })
 </script>
 
@@ -299,30 +614,48 @@ onBeforeUnmount(() => {
        <div class="tracking" role="dialog" aria-label="Acompanhar pedido">
               <div class="tracking-inner">
 
+                     <!-- CABEÇALHO -->
                      <header class="tracking-header">
-                            <button class="icon-button" @click="emit('close')" aria-label="Voltar">
-                                   <span class="material-symbols-rounded">arrow_back</span>
+                            <button class="icon-button" type="button" @click="emit('close')" aria-label="Voltar">
+                                   <span class="material-symbols-rounded">
+                                          arrow_back
+                                   </span>
                             </button>
 
-                            <strong>Pedido #{{ order?.code || order?.id || orderId }}</strong>
+                            <strong>
+                                   Pedido {{ order?.code || order?.id || orderId }}
+                            </strong>
 
-                            <button class="help-button" @click="openHelp">Ajuda</button>
+                            <button class="help-button" type="button" @click="openHelp">
+                                   Ajuda
+                            </button>
                      </header>
 
+                     <!-- CARREGANDO -->
                      <div v-if="loading && !order" class="tracking-state">
-                            <span class="material-symbols-rounded spin">progress_activity</span>
-                            <p>Carregando seu pedido…</p>
+                            <span class="material-symbols-rounded spin">
+                                   progress_activity
+                            </span>
+
+                            <p>Carregando seu pedido...</p>
                      </div>
 
+                     <!-- ERRO -->
                      <div v-else-if="error && !order" class="tracking-state">
-                            <span class="material-symbols-rounded">cloud_off</span>
+                            <span class="material-symbols-rounded">
+                                   cloud_off
+                            </span>
+
                             <p>{{ error }}</p>
-                            <button class="secondary-button" @click="start">Tentar novamente</button>
+
+                            <button class="secondary-button" type="button" @click="start">
+                                   Tentar novamente
+                            </button>
                      </div>
 
                      <template v-else-if="order">
 
-                            <!-- TÍTULO -->
+                            <!-- STATUS -->
                             <section class="tracking-hero">
                                    <div>
                                           <h1>{{ headline.title }}</h1>
@@ -330,27 +663,44 @@ onBeforeUnmount(() => {
                                    </div>
 
                                    <div class="hero-art" :class="status">
-                                          <span class="material-symbols-rounded filled">{{ heroIcon }}</span>
+                                          <span class="material-symbols-rounded filled">
+                                                 {{ heroIcon }}
+                                          </span>
                                    </div>
                             </section>
 
-                            <!-- PREVISÃO + LINHA DO TEMPO -->
+                            <!-- PREVISÃO E LINHA DO TEMPO -->
                             <section class="eta-card">
                                    <div class="eta-main">
                                           <small class="eta-title">
-                                                 {{ status === 'delivered' ? 'Entregue às' : 'Previsão de chegada' }}
+                                                 {{
+                                                        isDelivered
+                                                               ? 'Entregue às'
+                                                               : isCanceled
+                                                                      ? 'Situação do pedido'
+                                                                      : 'Previsão de chegada'
+                                                 }}
                                           </small>
 
-                                          <div v-if="status === 'delivered'" class="eta-number">
-                                                 <strong>{{ formatTime(order.timeline?.deliveredAt) }}</strong>
+                                          <div v-if="isDelivered" class="eta-number">
+                                                 <strong>
+                                                        {{ formatTime(order.timeline?.deliveredAt) }}
+                                                 </strong>
                                           </div>
 
-                                          <div v-else-if="status === 'canceled'" class="eta-number">
-                                                 <strong>—</strong>
+                                          <div v-else-if="isCanceled" class="eta-number">
+                                                 <strong>Cancelado</strong>
+                                          </div>
+
+                                          <div v-else-if="status === 'ready'" class="eta-number">
+                                                 <strong>Pronto!</strong>
                                           </div>
 
                                           <div v-else class="eta-number">
-                                                 <strong>{{ etaMinutes ?? '--' }}</strong>
+                                                 <strong>
+                                                        {{ etaMinutes ?? '--' }}
+                                                 </strong>
+
                                                  <span>min</span>
                                           </div>
 
@@ -363,99 +713,194 @@ onBeforeUnmount(() => {
                                           <li v-for="step in steps" :key="step.key" :class="step.state">
                                                  <span class="step-dot">
                                                         <span v-if="step.state === 'done'"
-                                                               class="material-symbols-rounded">check</span>
+                                                               class="material-symbols-rounded">
+                                                               check
+                                                        </span>
+
                                                         <span v-else-if="step.state === 'current'"
-                                                               class="material-symbols-rounded filled">{{ step.icon
-                                                               }}</span>
+                                                               class="material-symbols-rounded filled">
+                                                               {{ step.icon }}
+                                                        </span>
                                                  </span>
 
-                                                 <span class="step-label">{{ step.label }}</span>
-                                                 <time>{{ step.time }}</time>
+                                                 <span class="step-label">
+                                                        {{ step.label }}
+                                                 </span>
+
+                                                 <time>
+                                                        {{ step.time }}
+                                                 </time>
                                           </li>
                                    </ol>
                             </section>
 
-                            <!-- MAPA -->
-                            <section class="tracking-map-wrap">
+                            <section v-if="pushSupported && order?.id !== 'demo'" class="push-notification-option">
+                                   <div class="push-notification-information">
+                                          <strong>Notificações do pedido</strong>
+
+                                          <p>
+                                                 Receba avisos quando o status do seu pedido mudar.
+                                          </p>
+                                   </div>
+
+                                   <button v-if="!pushEnabled" type="button"
+                                          :disabled="pushLoading || pushPermission === 'denied'" @click="enablePush">
+                                          {{ pushLoading ? 'Ativando...' : 'Ativar notificações' }}
+                                   </button>
+
+                                   <button v-else type="button" :disabled="pushLoading" @click="disablePush">
+                                          {{ pushLoading ? 'Desativando...' : 'Desativar notificações' }}
+                                   </button>
+
+                                   <p v-if="pushPermission === 'denied'" role="status">
+                                          As notificações estão bloqueadas nas configurações do navegador.
+                                   </p>
+
+                                   <p v-if="pushError" role="alert">
+                                          {{ pushError }}
+                                   </p>
+                            </section>
+
+                            <!-- MAPA DE ENTREGA -->
+                            <section v-if="showMap" class="tracking-map-wrap">
                                    <div ref="mapEl" class="tracking-map"></div>
 
-                                   <button class="locate-button" @click="recenter" aria-label="Centralizar mapa">
-                                          <span class="material-symbols-rounded">my_location</span>
+                                   <button class="locate-button" type="button" @click="recenter"
+                                          aria-label="Centralizar mapa">
+                                          <span class="material-symbols-rounded">
+                                                 my_location
+                                          </span>
                                    </button>
                             </section>
 
-                            <!-- ENTREGADOR + DETALHES -->
+                            <!-- AVISO QUANDO NÃO HÁ MAPA -->
+                            <section v-else-if="mapUnavailableMessage" class="tracking-map-wrap map-unavailable">
+                                   <span class="material-symbols-rounded filled">
+                                          {{
+                                                 isPickup
+                                                        ? 'storefront'
+                                                        : 'location_on'
+                                          }}
+                                   </span>
+
+                                   <strong>
+                                          {{
+                                                 isPickup
+                                                        ? 'Retirada na loja'
+                                                        : 'Mapa indisponível'
+                                          }}
+                                   </strong>
+
+                                   <p>{{ mapUnavailableMessage }}</p>
+                            </section>
+
+                            <!-- CONTATO E DETALHES -->
                             <section class="tracking-sheet">
+
+                                   <!-- CONTATO COM A LOJA -->
                                    <div class="courier-card">
                                           <div class="courier-avatar">
-                                                 <img v-if="courier?.photo" :src="courier.photo" :alt="person.name" />
-                                                 <span v-else>{{ initials }}</span>
+                                                 <span class="material-symbols-rounded filled">
+                                                        storefront
+                                                 </span>
                                           </div>
 
                                           <div class="courier-info">
-                                                 <strong>{{ person.name }}</strong>
-
-                                                 <span v-if="courier?.rating" class="courier-rating">
-                                                        <span class="material-symbols-rounded filled">star</span>
-                                                        {{ courier.rating }}
-                                                 </span>
-
-                                                 <small>{{ person.role }}</small>
+                                                 <strong>{{ storeName }}</strong>
+                                                 <small>Atendimento da loja</small>
                                           </div>
 
-                                          <a v-if="callHref" class="contact-button" :href="callHref" aria-label="Ligar">
-                                                 <span class="material-symbols-rounded filled">call</span>
-                                          </a>
-
                                           <a v-if="chatHref" class="contact-button" :href="chatHref" target="_blank"
-                                                 rel="noopener" aria-label="Conversar no WhatsApp">
-                                                 <span class="material-symbols-rounded filled">chat</span>
+                                                 rel="noopener noreferrer" aria-label="Conversar com a loja">
+                                                 <span class="material-symbols-rounded filled">
+                                                        chat
+                                                 </span>
                                           </a>
                                    </div>
 
+                                   <!-- DETALHES DO PEDIDO -->
                                    <div class="details-card" :class="{ open: detailsOpen }">
-                                          <button class="details-toggle" :aria-expanded="detailsOpen"
+                                          <button class="details-toggle" type="button" :aria-expanded="detailsOpen"
                                                  @click="detailsOpen = !detailsOpen">
                                                  <span class="details-summary">
-                                                        <strong>Detalhes do pedido</strong>
+                                                        <strong>
+                                                               Detalhes do pedido
+                                                        </strong>
+
                                                         <small>
-                                                               {{ itemsCount }} {{ itemsCount === 1 ? 'item' : 'itens'
+                                                               {{ itemsCount }}
+                                                               {{
+                                                                      itemsCount === 1
+                                                                             ? 'item'
+                                                                             : 'itens'
                                                                }}
-                                                               · Subtotal {{ formatPrice(order.subtotal) }}
+                                                               · Subtotal
+                                                               {{ formatPrice(order.subtotal) }}
                                                         </small>
                                                  </span>
 
-                                                 <span class="material-symbols-rounded chevron">expand_more</span>
+                                                 <span class="material-symbols-rounded chevron">
+                                                        expand_more
+                                                 </span>
                                           </button>
 
                                           <div v-if="detailsOpen" class="details-body">
+                                                 <!-- ENDEREÇO -->
                                                  <p v-if="order.destination?.address" class="details-address">
-                                                        <span class="material-symbols-rounded filled">location_on</span>
+                                                        <span class="material-symbols-rounded filled">
+                                                               location_on
+                                                        </span>
+
                                                         {{ order.destination.address }}
                                                  </p>
 
-                                                 <div v-for="(item, index) in order.items" :key="index"
+                                                 <!-- ITENS -->
+                                                 <div v-for="(item, index) in order.items" :key="item.id || index"
                                                         class="details-item">
                                                         <div>
-                                                               <strong>{{ item.quantity }}x {{ item.name }}</strong>
+                                                               <strong>
+                                                                      {{ item.quantity }}x
+                                                                      {{ item.name }}
+                                                               </strong>
+
+                                                               <small v-if="item.variantName">
+                                                                      {{ item.variantName }}
+                                                               </small>
+
                                                                <small v-for="(addon, i) in item.addons || []" :key="i">
                                                                       {{ addonText(addon) }}
                                                                </small>
-                                                               <small v-if="item.notes">{{ item.notes }}</small>
+
+                                                               <small v-if="item.notes">
+                                                                      {{ item.notes }}
+                                                               </small>
                                                         </div>
 
-                                                        <span>{{ formatPrice(item.total) }}</span>
+                                                        <span>
+                                                               {{ formatPrice(item.total) }}
+                                                        </span>
                                                  </div>
 
+                                                 <!-- ENTREGA -->
                                                  <div class="details-total">
                                                         <span>Entrega</span>
-                                                        <span>{{ Number(order.deliveryFee) ?
-                                                               formatPrice(order.deliveryFee) : 'Grátis' }}</span>
+
+                                                        <span>
+                                                               {{
+                                                                      Number(order.deliveryFee)
+                                                                             ? formatPrice(order.deliveryFee)
+                                                                             : 'Grátis'
+                                                               }}
+                                                        </span>
                                                  </div>
 
+                                                 <!-- TOTAL -->
                                                  <div class="details-total strong">
                                                         <span>Total</span>
-                                                        <span>{{ formatPrice(order.total ?? order.subtotal) }}</span>
+
+                                                        <span>
+                                                               {{ formatPrice(order.total ?? order.subtotal) }}
+                                                        </span>
                                                  </div>
                                           </div>
                                    </div>

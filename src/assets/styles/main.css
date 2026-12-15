@@ -1622,569 +1622,1006 @@ button:disabled {
    ACOMPANHAMENTO DO PEDIDO
 ========================================= */
 
+/* =====================================================
+   ACOMPANHAMENTO DO PEDIDO
+===================================================== */
+
 .tracking {
        position: fixed;
        inset: 0;
        z-index: 80;
-
+       width: 100%;
+       height: 100%;
        overflow-y: auto;
-
-       background: var(--background);
-       color: var(--text);
-
-       animation: tracking-enter .22s ease-out;
+       overflow-x: hidden;
+       background: var(--bg, #F8F8FA);
+       color: var(--text, #242329);
+       scrollbar-width: thin;
+       scrollbar-color: var(--border, #EAE8EC) transparent;
+       animation: trackingEnter .3s ease;
 }
 
-@keyframes tracking-enter {
-       from {
-              transform: translateY(24px);
-              opacity: 0;
-       }
-
-       to {
-              transform: translateY(0);
-              opacity: 1;
-       }
+.tracking * {
+       box-sizing: border-box;
 }
 
 .tracking-inner {
+       width: 100%;
        max-width: 640px;
        min-height: 100%;
        margin: 0 auto;
-
-       display: flex;
-       flex-direction: column;
+       padding: 0 22px 40px;
 }
+
+/* ANIMAÇÃO DE ENTRADA */
+
+@keyframes trackingEnter {
+       from {
+              opacity: 0;
+              transform: translateY(12px);
+       }
+
+       to {
+              opacity: 1;
+              transform: translateY(0);
+       }
+}
+
+/* =====================================================
+   CABEÇALHO
+===================================================== */
 
 .tracking-header {
        position: sticky;
        top: 0;
-       z-index: 10;
-
+       z-index: 20;
        display: flex;
        align-items: center;
        justify-content: space-between;
-
-       padding: calc(10px + env(safe-area-inset-top, 0px)) 14px 10px;
-
-       background: var(--background);
+       gap: 12px;
+       height: 68px;
+       margin: 0 -22px;
+       padding: 0 22px;
+       background: var(--bg, #F8F8FA);
+       border-bottom: 1px solid var(--border, #ECE9ED);
 }
 
-.tracking-header>strong {
-       font-size: 17px;
-       font-weight: 800;
-}
-
-.help-button {
-       min-width: 56px;
-       padding: 8px 6px;
-
-       border: 0;
-       background: transparent;
-       color: var(--accent);
-
+.tracking-header strong {
+       flex: 1;
+       overflow: hidden;
        font-size: 15px;
-       font-weight: 800;
+       font-weight: 750;
+       text-align: center;
+       text-overflow: ellipsis;
+       white-space: nowrap;
 }
+
+.tracking-header .icon-button {
+       display: flex;
+       align-items: center;
+       justify-content: center;
+       flex-shrink: 0;
+       width: 40px;
+       height: 40px;
+       padding: 0;
+       color: var(--text, #242329);
+       background: var(--surface, #FFFFFF);
+       border: 1px solid var(--border, #ECE9ED);
+       border-radius: 13px;
+       cursor: pointer;
+       transition: .2s ease;
+}
+
+.tracking-header .icon-button:hover {
+       color: var(--accent);
+       border-color: var(--accent);
+       transform: translateX(-2px);
+}
+
+.tracking-header .icon-button span {
+       font-size: 21px;
+}
+
+.tracking .help-button {
+       flex-shrink: 0;
+       padding: 9px 15px;
+       color: var(--accent);
+       font-size: 13px;
+       font-weight: 750;
+       background: var(--accent-soft);
+       border: none;
+       border-radius: 11px;
+       cursor: pointer;
+       transition: .2s ease;
+}
+
+.tracking .help-button:hover {
+       filter: brightness(.96);
+       transform: translateY(-1px);
+}
+
+/* =====================================================
+   ESTADOS DE CARREGAMENTO E ERRO
+===================================================== */
 
 .tracking-state {
-       flex: 1;
-
        display: flex;
        flex-direction: column;
        align-items: center;
        justify-content: center;
-       gap: 14px;
-
-       padding: 40px 20px;
-
-       color: var(--muted);
+       min-height: 360px;
+       padding: 35px 20px;
        text-align: center;
 }
 
 .tracking-state>.material-symbols-rounded {
-       font-size: 42px;
+       margin-bottom: 16px;
        color: var(--accent);
+       font-size: 46px;
 }
 
-.spin {
-       animation: spin 1s linear infinite;
+.tracking-state p {
+       max-width: 300px;
+       margin: 0;
+       color: var(--text-secondary, #77747D);
+       font-size: 14px;
+       line-height: 1.6;
 }
 
-@keyframes spin {
+.tracking-state .secondary-button {
+       margin-top: 20px;
+       padding: 12px 20px;
+       color: #FFFFFF;
+       font-size: 13px;
+       font-weight: 700;
+       background: var(--accent);
+       border: none;
+       border-radius: 12px;
+       cursor: pointer;
+}
+
+.tracking .spin {
+       animation: trackingSpin 1s linear infinite;
+}
+
+@keyframes trackingSpin {
        to {
               transform: rotate(360deg);
        }
 }
 
-/* Título */
+/* =====================================================
+   STATUS PRINCIPAL
+===================================================== */
 
 .tracking-hero {
        display: flex;
        align-items: center;
        justify-content: space-between;
-       gap: 14px;
+       gap: 20px;
+       padding: 30px 0 25px;
+}
 
-       padding: 14px 20px 18px;
+.tracking-hero>div:first-child {
+       flex: 1;
+       min-width: 0;
 }
 
 .tracking-hero h1 {
-       font-size: 29px;
-       font-weight: 800;
-       letter-spacing: -.8px;
-       line-height: 1.1;
+       margin: 0 0 9px;
+       color: var(--text, #242329);
+       font-size: clamp(23px, 5vw, 29px);
+       font-weight: 850;
+       letter-spacing: -1px;
+       line-height: 1.15;
 }
 
 .tracking-hero p {
-       margin-top: 8px;
-
-       font-size: 14px;
-       line-height: 1.5;
-       color: var(--muted);
+       max-width: 390px;
+       margin: 0;
+       color: var(--text-secondary, #77747D);
+       font-size: 13px;
+       line-height: 1.65;
 }
 
-.hero-art {
-       flex: 0 0 110px;
-       width: 110px;
-       height: 110px;
-
-       border-radius: 50%;
-       background: var(--accent-soft);
+.tracking .hero-art {
+       display: flex;
+       align-items: center;
+       justify-content: center;
+       flex-shrink: 0;
+       width: 76px;
+       height: 76px;
        color: var(--accent);
-
-       display: grid;
-       place-items: center;
+       background: var(--accent-soft);
+       border-radius: 25px;
+       box-shadow: 0 8px 25px rgba(214, 23, 94, .08);
 }
 
-.hero-art .material-symbols-rounded {
-       font-size: 58px;
+.tracking .hero-art .material-symbols-rounded {
+       font-size: 39px;
+       font-variation-settings: 'FILL' 1;
 }
 
-.hero-art.canceled {
-       color: #E0445A;
+.tracking .hero-art.pending {
+       color: #D99A27;
+       background: #FFF4D9;
 }
 
-/* Previsão e linha do tempo */
-
-.eta-card {
-       margin: 0 18px 18px;
-       padding: 18px 16px;
-
-       display: grid;
-       grid-template-columns: .9fr 1.25fr;
-       gap: 14px;
-
-       border-radius: 20px;
-       background: var(--surface);
-
-       box-shadow: 0 8px 28px rgba(0, 0, 0, .08);
-       border: 1px solid var(--border);
+.tracking .hero-art.confirmed {
+       color: #397BD8;
+       background: #EAF2FF;
 }
 
-.eta-main {
+.tracking .hero-art.preparing {
+       color: #D98232;
+       background: #FFF0E2;
+}
+
+.tracking .hero-art.ready,
+.tracking .hero-art.delivered {
+       color: var(--success, #1E9E5A);
+       background: rgba(30, 158, 90, .12);
+}
+
+.tracking .hero-art.on_the_way {
+       color: #497BC9;
+       background: #EAF2FF;
+}
+
+.tracking .hero-art.canceled {
+       color: #D84C4C;
+       background: #FDECEC;
+}
+
+/* =====================================================
+   PREVISÃO DE CHEGADA
+===================================================== */
+
+.tracking .eta-card {
+       position: relative;
        display: flex;
        flex-direction: column;
-       justify-content: space-between;
-       gap: 6px;
-
-       padding-right: 12px;
-       border-right: 1px solid var(--border);
+       gap: 27px;
+       padding: 23px;
+       overflow: hidden;
+       background: var(--surface, #FFFFFF);
+       border: 1px solid var(--border, #ECE9ED);
+       border-radius: 22px;
+       box-shadow: 0 5px 22px rgba(0, 0, 0, .035);
 }
 
-.eta-title {
-       font-size: 13px;
+.tracking .eta-main {
+       display: flex;
+       flex-direction: column;
+       align-items: flex-start;
+       gap: 6px;
+}
+
+.tracking .eta-title {
+       color: var(--text-secondary, #85818A);
+       font-size: 12px;
+       font-weight: 650;
+       letter-spacing: .2px;
+}
+
+.tracking .eta-number {
+       display: flex;
+       align-items: baseline;
+       gap: 7px;
+       color: var(--accent);
+}
+
+.tracking .eta-number strong {
+       font-size: 39px;
+       font-weight: 850;
+       letter-spacing: -1.8px;
+       line-height: 1.1;
+}
+
+.tracking .eta-number span {
+       font-size: 15px;
        font-weight: 700;
 }
 
-.eta-number {
+.tracking .eta-note {
+       margin-top: 2px;
+       color: var(--text-secondary, #85818A);
+       font-size: 12px;
+}
+
+/* =====================================================
+   LINHA DO TEMPO
+===================================================== */
+
+.tracking .eta-steps {
        display: flex;
-       align-items: baseline;
-       gap: 6px;
+       align-items: flex-start;
+       justify-content: space-between;
+       gap: 5px;
+       margin: 0;
+       padding: 0;
+       list-style: none;
 }
 
-.eta-number strong {
-       font-size: 50px;
+.tracking .eta-steps li {
+       position: relative;
+       display: flex;
+       flex: 1;
+       flex-direction: column;
+       align-items: center;
+       min-width: 0;
+       gap: 9px;
+       text-align: center;
+}
+
+.tracking .eta-steps li:not(:last-child)::after {
+       position: absolute;
+       top: 14px;
+       left: calc(50% + 17px);
+       width: calc(100% - 29px);
+       height: 3px;
+       content: '';
+       background: var(--border, #EAE8EC);
+       border-radius: 10px;
+}
+
+.tracking .eta-steps li.done:not(:last-child)::after {
+       background: var(--success, #1E9E5A);
+}
+
+.tracking .step-dot {
+       position: relative;
+       z-index: 2;
+       display: flex;
+       align-items: center;
+       justify-content: center;
+       width: 30px;
+       height: 30px;
+       flex-shrink: 0;
+       color: var(--text-secondary, #85818A);
+       background: var(--bg, #F8F8FA);
+       border: 2px solid var(--border, #EAE8EC);
+       border-radius: 50%;
+       transition: .25s ease;
+}
+
+.tracking .step-dot .material-symbols-rounded {
+       font-size: 16px;
+}
+
+.tracking .eta-steps li.done .step-dot {
+       color: #FFFFFF;
+       background: var(--success, #1E9E5A);
+       border-color: var(--success, #1E9E5A);
+}
+
+.tracking .eta-steps li.current .step-dot {
+       color: #FFFFFF;
+       background: var(--accent);
+       border-color: var(--accent);
+       box-shadow: 0 0 0 5px var(--accent-soft);
+}
+
+.tracking .step-label {
+       max-width: 100%;
+       color: var(--text-secondary, #85818A);
+       font-size: 10px;
+       font-weight: 600;
+       line-height: 1.4;
+       overflow-wrap: anywhere;
+}
+
+.tracking .eta-steps li.current .step-label {
+       color: var(--accent);
        font-weight: 800;
-       letter-spacing: -2px;
-       line-height: 1;
 }
 
-.eta-number span {
-       font-size: 19px;
+.tracking .eta-steps li.done .step-label {
+       color: var(--success, #1E9E5A);
+}
+
+.tracking .eta-steps time {
+       min-height: 13px;
+       color: var(--text-secondary, #99959E);
+       font-size: 10px;
        font-weight: 600;
 }
 
-.eta-note {
-       font-size: 12px;
-       color: var(--muted);
-}
-
-.eta-steps {
-       list-style: none;
-
-       display: flex;
-       flex-direction: column;
-       justify-content: space-between;
-       gap: 12px;
-}
-
-.eta-steps li {
-       display: flex;
-       align-items: center;
-       gap: 10px;
-}
-
-.step-dot {
-       flex: 0 0 28px;
-       width: 28px;
-       height: 28px;
-
-       border-radius: 50%;
-       border: 2px solid var(--border);
-
-       display: grid;
-       place-items: center;
-}
-
-.step-dot .material-symbols-rounded {
-       font-size: 17px;
-}
-
-.eta-steps li.done .step-dot {
-       background: var(--accent);
-       border-color: var(--accent);
-       color: #fff;
-}
-
-.eta-steps li.current .step-dot {
-       background: var(--accent-soft);
-       border-color: var(--accent);
-       color: var(--accent);
-
-       box-shadow: 0 0 0 4px rgba(214, 23, 94, .14);
-}
-
-.step-label {
-       flex: 1;
-
-       font-size: 12.5px;
-       color: var(--muted);
-}
-
-.eta-steps li.done .step-label,
-.eta-steps li.current .step-label {
-       color: var(--text);
-}
-
-.eta-steps li.current .step-label {
-       font-weight: 800;
-}
-
-.eta-steps time {
-       font-size: 11px;
-       color: var(--muted);
-}
-
-/* Mapa */
+/* =====================================================
+   MAPA
+===================================================== */
 
 .tracking-map-wrap {
        position: relative;
-       z-index: 0;
+       width: 100%;
+       height: 245px;
+       margin-top: 22px;
+       overflow: hidden;
+       background: var(--surface, #FFFFFF);
+       border: 1px solid var(--border, #ECE9ED);
+       border-radius: 22px;
+       box-shadow: 0 5px 22px rgba(0, 0, 0, .035);
 }
 
 .tracking-map {
-       position: relative;
-       z-index: 0;
+       width: 100%;
+       height: 100%;
+       z-index: 1;
+       background: var(--surface, #FFFFFF);
+}
 
-       height: 340px;
-       background: var(--surface-secondary);
+.tracking-map .leaflet-control-attribution {
+       padding: 3px 7px;
+       font-size: 9px;
+       background: rgba(255, 255, 255, .8);
+       border-radius: 5px 0 0 0;
 }
 
 .tracking-map .leaflet-container {
        font-family: inherit;
 }
 
-.locate-button {
-       position: absolute;
-       z-index: 500;
-
-       right: 16px;
-       bottom: 38px;
-
-       width: 48px;
-       height: 48px;
-
-       border: 0;
-       border-radius: 50%;
-
-       background: #fff;
-       color: #1B1B1F;
-
-       display: grid;
-       place-items: center;
-
-       box-shadow: 0 6px 18px rgba(0, 0, 0, .2);
+.tracking-map .leaflet-marker-icon {
+       background: transparent;
+       border: none;
 }
 
-.map-pin {
+.tracking .locate-button {
+       position: absolute;
+       right: 13px;
+       bottom: 16px;
+       z-index: 500;
+       display: flex;
+       align-items: center;
+       justify-content: center;
+       width: 43px;
+       height: 43px;
+       color: var(--accent);
+       background: var(--surface, #FFFFFF);
+       border: 1px solid var(--border, #ECE9ED);
+       border-radius: 14px;
+       box-shadow: 0 3px 12px rgba(0, 0, 0, .13);
+       cursor: pointer;
+       transition: .2s ease;
+}
+
+.tracking .locate-button:hover {
+       transform: scale(1.06);
+}
+
+.tracking .locate-button span {
+       font-size: 21px;
+}
+
+/* MARCADORES DO MAPA */
+
+.tracking .map-pin {
+       display: flex;
+       align-items: center;
+       justify-content: center;
        width: 42px;
        height: 42px;
-
-       border-radius: 50%;
-       border: 3px solid #fff;
-
-       display: grid;
-       place-items: center;
-
-       box-shadow: 0 4px 12px rgba(0, 0, 0, .3);
+       color: #FFFFFF;
+       background: var(--accent);
+       border: 3px solid #FFFFFF;
+       border-radius: 50% 50% 50% 8px;
+       box-shadow: 0 4px 12px rgba(0, 0, 0, .2);
+       transform: rotate(-45deg);
 }
 
-.map-pin .material-symbols-rounded {
-       font-size: 22px;
+.tracking .map-pin .material-symbols-rounded {
+       font-size: 21px;
+       font-variation-settings: 'FILL' 1;
+       transform: rotate(45deg);
 }
 
-.map-pin.store {
-       background: #D6175E;
-       color: #fff;
+.tracking .map-pin.store {
+       background: #287BCE;
 }
 
-.map-pin.dest {
-       background: #1B1B1F;
-       color: #fff;
+.tracking .map-pin.dest {
+       background: var(--accent);
 }
 
-.map-pin.courier {
-       background: #fff;
-       color: #D6175E;
-       border-color: #D6175E;
+.tracking .map-pin.courier {
+       background: var(--success);
 }
 
-/* Cartão do entregador e detalhes */
+/* MAPA INDISPONÍVEL */
 
-.tracking-sheet {
-       position: relative;
-       z-index: 1;
-
-       flex: 1;
-
-       margin-top: -26px;
-       padding: 22px 18px calc(24px + env(safe-area-inset-bottom, 0px));
-
+.tracking .map-unavailable {
        display: flex;
        flex-direction: column;
-       gap: 18px;
-
-       border-radius: 26px 26px 0 0;
-       background: var(--background);
-
-       box-shadow: 0 -8px 28px rgba(0, 0, 0, .1);
+       align-items: center;
+       justify-content: center;
+       gap: 9px;
+       min-height: 170px;
+       height: auto;
+       padding: 30px 24px;
+       text-align: center;
+       background: var(--surface, #FFFFFF);
 }
 
-.courier-card {
+.tracking .map-unavailable>.material-symbols-rounded {
        display: flex;
        align-items: center;
-       gap: 14px;
-}
-
-.courier-avatar {
-       flex: 0 0 60px;
-       width: 60px;
-       height: 60px;
-
-       border-radius: 50%;
-       overflow: hidden;
-
+       justify-content: center;
+       width: 48px;
+       height: 48px;
+       color: var(--accent);
+       font-size: 25px;
        background: var(--accent-soft);
-       color: var(--accent);
+       border-radius: 16px;
+}
 
-       display: grid;
-       place-items: center;
-
+.tracking .map-unavailable strong {
+       font-size: 14px;
        font-weight: 800;
-       font-size: 20px;
 }
 
-.courier-avatar img {
-       width: 100%;
-       height: 100%;
-       object-fit: cover;
+.tracking .map-unavailable p {
+       max-width: 320px;
+       margin: 0;
+       color: var(--text-secondary, #85818A);
+       font-size: 12px;
+       line-height: 1.6;
 }
 
-.courier-info {
-       flex: 1;
-       min-width: 0;
+/* =====================================================
+   PAINEL INFERIOR
+===================================================== */
 
+.tracking .tracking-sheet {
        display: flex;
        flex-direction: column;
-       gap: 2px;
+       gap: 14px;
+       margin-top: 22px;
 }
 
-.courier-info strong {
-       font-size: 17px;
-}
+/* =====================================================
+   CONTATO COM A LOJA
+===================================================== */
 
-.courier-info small {
-       font-size: 13px;
-       color: var(--muted);
-}
-
-.courier-rating {
-       display: inline-flex;
+.tracking .courier-card {
+       display: flex;
        align-items: center;
-       gap: 4px;
-
-       font-size: 14px;
-       font-weight: 600;
+       gap: 13px;
+       min-height: 80px;
+       padding: 15px 17px;
+       background: var(--surface, #FFFFFF);
+       border: 1px solid var(--border, #ECE9ED);
+       border-radius: 19px;
+       box-shadow: 0 4px 18px rgba(0, 0, 0, .025);
 }
 
-.courier-rating .material-symbols-rounded {
-       font-size: 17px;
-       color: #F5A623;
-}
-
-.contact-button {
-       flex: 0 0 50px;
-       width: 50px;
-       height: 50px;
-
-       border-radius: 50%;
-       background: var(--surface);
+.tracking .courier-avatar {
+       display: flex;
+       align-items: center;
+       justify-content: center;
+       flex-shrink: 0;
+       width: 48px;
+       height: 48px;
        color: var(--accent);
+       background: var(--accent-soft);
+       border-radius: 15px;
+}
 
-       display: grid;
-       place-items: center;
+.tracking .courier-avatar span {
+       font-size: 25px;
+}
 
+.tracking .courier-info {
+       display: flex;
+       flex: 1;
+       flex-direction: column;
+       gap: 5px;
+       min-width: 0;
+}
+
+.tracking .courier-info strong {
+       overflow: hidden;
+       color: var(--text);
+       font-size: 14px;
+       font-weight: 800;
+       text-overflow: ellipsis;
+       white-space: nowrap;
+}
+
+.tracking .courier-info small {
+       color: var(--text-secondary, #85818A);
+       font-size: 11px;
+}
+
+.tracking .contact-button {
+       display: flex;
+       align-items: center;
+       justify-content: center;
+       flex-shrink: 0;
+       width: 43px;
+       height: 43px;
+       color: #FFFFFF;
+       background: var(--success, #1E9E5A);
+       border-radius: 14px;
        text-decoration: none;
-
-       border: 1px solid var(--border);
-       box-shadow: 0 4px 14px rgba(0, 0, 0, .08);
+       transition: .2s ease;
 }
 
-.details-card {
-       border: 1px solid var(--border);
-       border-radius: 18px;
-       background: var(--surface);
-
-       box-shadow: 0 4px 16px rgba(0, 0, 0, .05);
+.tracking .contact-button:hover {
+       filter: brightness(.94);
+       transform: scale(1.06);
 }
 
-.details-toggle {
-       width: 100%;
+.tracking .contact-button span {
+       font-size: 21px;
+}
 
+/* =====================================================
+   DETALHES DO PEDIDO
+===================================================== */
+
+.tracking .details-card {
+       overflow: hidden;
+       background: var(--surface, #FFFFFF);
+       border: 1px solid var(--border, #ECE9ED);
+       border-radius: 19px;
+       box-shadow: 0 4px 18px rgba(0, 0, 0, .025);
+}
+
+.tracking .details-toggle {
        display: flex;
        align-items: center;
        justify-content: space-between;
-       gap: 12px;
-
-       padding: 16px;
-
-       border: 0;
-       background: transparent;
+       gap: 15px;
+       width: 100%;
+       min-height: 77px;
+       padding: 17px 19px;
        color: var(--text);
-
        text-align: left;
+       background: transparent;
+       border: none;
+       cursor: pointer;
+       transition: .2s ease;
 }
 
-.details-summary {
+.tracking .details-toggle:hover {
+       background: var(--accent-soft);
+}
+
+.tracking .details-summary {
        display: flex;
        flex-direction: column;
-       gap: 4px;
+       gap: 6px;
+       min-width: 0;
 }
 
-.details-summary strong {
-       font-size: 16px;
+.tracking .details-summary strong {
+       font-size: 14px;
+       font-weight: 800;
 }
 
-.details-summary small {
-       font-size: 13px;
-       color: var(--muted);
+.tracking .details-summary small {
+       color: var(--text-secondary, #85818A);
+       font-size: 11px;
+       line-height: 1.5;
 }
 
-.details-toggle .chevron {
-       transition: transform .2s;
+.tracking .details-toggle .chevron {
+       flex-shrink: 0;
+       color: var(--text-secondary, #85818A);
+       font-size: 23px;
+       transition: transform .25s ease;
 }
 
-.details-card.open .chevron {
+.tracking .details-card.open .chevron {
+       color: var(--accent);
        transform: rotate(180deg);
 }
 
-.details-body {
-       padding: 0 16px 16px;
+/* CONTEÚDO EXPANDIDO */
 
+.tracking .details-body {
        display: flex;
        flex-direction: column;
-       gap: 12px;
+       padding: 0 19px 19px;
+       border-top: 1px solid var(--border, #ECE9ED);
+       animation: detailsReveal .25s ease;
 }
 
-.details-address {
+@keyframes detailsReveal {
+       from {
+              opacity: 0;
+              transform: translateY(-5px);
+       }
+
+       to {
+              opacity: 1;
+              transform: translateY(0);
+       }
+}
+
+.tracking .details-address {
        display: flex;
        align-items: flex-start;
-       gap: 8px;
-
-       padding-top: 12px;
-       border-top: 1px solid var(--border);
-
-       font-size: 13px;
-       color: var(--muted);
-}
-
-.details-address .material-symbols-rounded {
-       font-size: 19px;
-       color: var(--accent);
-}
-
-.details-item {
-       display: flex;
-       justify-content: space-between;
-       gap: 12px;
-
-       font-size: 14px;
-}
-
-.details-item>div {
-       display: flex;
-       flex-direction: column;
-       gap: 3px;
-}
-
-.details-item small {
+       gap: 9px;
+       margin: 17px 0;
+       padding: 12px;
+       color: var(--text-secondary, #77747D);
        font-size: 12px;
-       color: var(--muted);
+       line-height: 1.6;
+       background: var(--bg, #F8F8FA);
+       border-radius: 12px;
 }
 
-.details-total {
+.tracking .details-address .material-symbols-rounded {
+       flex-shrink: 0;
+       color: var(--accent);
+       font-size: 19px;
+}
+
+/* ITENS */
+
+.tracking .details-item {
        display: flex;
+       align-items: flex-start;
        justify-content: space-between;
-
-       font-size: 14px;
-       color: var(--muted);
+       gap: 15px;
+       padding: 14px 0;
+       border-bottom: 1px solid var(--border, #ECE9ED);
 }
 
-.details-total.strong {
-       padding-top: 12px;
-       border-top: 1px solid var(--border);
+.tracking .details-item>div {
+       display: flex;
+       flex: 1;
+       flex-direction: column;
+       gap: 5px;
+       min-width: 0;
+}
 
-       font-size: 16px;
-       font-weight: 800;
+.tracking .details-item strong {
        color: var(--text);
+       font-size: 12px;
+       font-weight: 750;
+       line-height: 1.5;
+}
+
+.tracking .details-item small {
+       color: var(--text-secondary, #85818A);
+       font-size: 11px;
+       line-height: 1.5;
+}
+
+.tracking .details-item>span {
+       flex-shrink: 0;
+       color: var(--text);
+       font-size: 12px;
+       font-weight: 750;
+}
+
+/* TOTAIS */
+
+.tracking .details-total {
+       display: flex;
+       align-items: center;
+       justify-content: space-between;
+       gap: 15px;
+       padding: 13px 0 0;
+       color: var(--text-secondary, #85818A);
+       font-size: 12px;
+}
+
+.tracking .details-total span:last-child {
+       color: var(--text);
+       font-weight: 700;
+}
+
+.tracking .details-total.strong {
+       margin-top: 13px;
+       padding-top: 16px;
+       color: var(--text);
+       font-size: 14px;
+       font-weight: 800;
+       border-top: 1px solid var(--border, #ECE9ED);
+}
+
+.tracking .details-total.strong span:last-child {
+       color: var(--accent);
+       font-size: 17px;
+       font-weight: 850;
+}
+
+/* =====================================================
+   RESPONSIVIDADE
+===================================================== */
+
+@media (max-width: 480px) {
+       .tracking-inner {
+              padding-right: 17px;
+              padding-left: 17px;
+              padding-bottom: 30px;
+       }
+
+       .tracking-header {
+              height: 62px;
+              margin-right: -17px;
+              margin-left: -17px;
+              padding-right: 17px;
+              padding-left: 17px;
+       }
+
+       .tracking-header strong {
+              font-size: 13px;
+       }
+
+       .tracking-hero {
+              gap: 12px;
+              padding-top: 25px;
+              padding-bottom: 21px;
+       }
+
+       .tracking-hero h1 {
+              font-size: 24px;
+       }
+
+       .tracking-hero p {
+              font-size: 12px;
+       }
+
+       .tracking .hero-art {
+              width: 62px;
+              height: 62px;
+              border-radius: 20px;
+       }
+
+       .tracking .hero-art .material-symbols-rounded {
+              font-size: 32px;
+       }
+
+       .tracking .eta-card {
+              gap: 24px;
+              padding: 19px 15px;
+              border-radius: 19px;
+       }
+
+       .tracking .eta-number strong {
+              font-size: 35px;
+       }
+
+       .tracking .eta-steps {
+              gap: 2px;
+       }
+
+       .tracking .eta-steps li {
+              gap: 8px;
+       }
+
+       .tracking .eta-steps li:not(:last-child)::after {
+              top: 12px;
+              left: calc(50% + 15px);
+              width: calc(100% - 23px);
+       }
+
+       .tracking .step-dot {
+              width: 26px;
+              height: 26px;
+       }
+
+       .tracking .step-dot .material-symbols-rounded {
+              font-size: 14px;
+       }
+
+       .tracking .step-label {
+              font-size: 9px;
+       }
+
+       .tracking .eta-steps time {
+              font-size: 9px;
+       }
+
+       .tracking-map-wrap {
+              height: 215px;
+              border-radius: 19px;
+       }
+
+       .tracking .tracking-sheet {
+              gap: 12px;
+              margin-top: 17px;
+       }
 }
 
 @media (max-width: 380px) {
-       .eta-card {
-              grid-template-columns: 1fr;
+       .tracking-inner {
+              padding-right: 13px;
+              padding-left: 13px;
        }
 
-       .eta-main {
-              padding: 0 0 12px;
-              border-right: 0;
-              border-bottom: 1px solid var(--border);
+       .tracking-header {
+              margin-right: -13px;
+              margin-left: -13px;
+              padding-right: 13px;
+              padding-left: 13px;
+       }
+
+       .tracking-hero h1 {
+              font-size: 21px;
+       }
+
+       .tracking .hero-art {
+              width: 55px;
+              height: 55px;
+       }
+
+       .tracking .eta-card {
+              padding: 17px 11px;
+       }
+
+       .tracking .step-label {
+              font-size: 8px;
+       }
+
+       .tracking .eta-steps li:not(:last-child)::after {
+              left: calc(50% + 13px);
+              width: calc(100% - 20px);
+       }
+
+       .tracking .courier-card {
+              padding: 13px;
+       }
+
+       .tracking .details-toggle {
+              padding-right: 14px;
+              padding-left: 14px;
        }
 }
 
+/* =====================================================
+   TABLETS E DESKTOP
+===================================================== */
+
 @media (min-width: 700px) {
        .tracking-inner {
-              border-left: 1px solid var(--border);
-              border-right: 1px solid var(--border);
+              padding-right: 28px;
+              padding-left: 28px;
+       }
+
+       .tracking-header {
+              margin-right: -28px;
+              margin-left: -28px;
+              padding-right: 28px;
+              padding-left: 28px;
+       }
+
+       .tracking-hero {
+              padding-top: 38px;
+              padding-bottom: 28px;
+       }
+
+       .tracking .eta-card {
+              padding: 27px;
+       }
+
+       .tracking-map-wrap {
+              height: 290px;
+       }
+
+       .tracking .tracking-sheet {
+              margin-top: 24px;
+       }
+}
+
+/* =====================================================
+   ACESSIBILIDADE
+===================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+
+       .tracking,
+       .tracking *,
+       .tracking *::before,
+       .tracking *::after {
+              scroll-behavior: auto !important;
+              animation-duration: .01ms !important;
+              animation-iteration-count: 1 !important;
+              transition-duration: .01ms !important;
        }
 }
 
@@ -3074,5 +3511,70 @@ html::-webkit-scrollbar,
 
        .client-app {
               padding-top: env(safe-area-inset-top, 0px);
+       }
+}
+
+/* CORREÇÃO DOS NOMES DOS PRODUTOS */
+
+.product-card {
+       min-width: 0;
+       max-width: 100%;
+}
+
+.product-info {
+       flex: 1;
+       min-width: 0;
+       max-width: 100%;
+       overflow: visible;
+}
+
+.product-info strong,
+.product-info h3 {
+       display: block;
+       width: 100%;
+       max-width: 100%;
+       height: auto;
+       min-height: 0;
+       overflow: visible;
+       white-space: normal !important;
+       text-overflow: clip !important;
+       overflow-wrap: break-word;
+       word-break: normal;
+       line-height: 1.4;
+}
+
+.product-info p,
+.product-description {
+       white-space: normal !important;
+       overflow: visible;
+       text-overflow: clip;
+       overflow-wrap: break-word;
+}
+
+/* Botão não pode ficar sobre o texto */
+
+.product-footer {
+       position: relative;
+       display: flex;
+       align-items: center;
+       justify-content: space-between;
+       gap: 10px;
+       width: 100%;
+       margin-top: 12px;
+}
+
+.add-product {
+       position: relative !important;
+       flex-shrink: 0;
+       margin-left: auto;
+}
+
+/* Responsividade */
+
+@media (max-width: 480px) {
+       .product-info strong,
+       .product-info h3 {
+              font-size: 13px;
+              line-height: 1.4;
        }
 }

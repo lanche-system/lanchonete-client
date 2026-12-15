@@ -6,6 +6,11 @@ const routes = [
               path: '/',
               name: 'home',
               component: () => import('../views/HomeView.vue')
+       },
+       {
+              path: '/acompanhar/:token',
+              name: 'order-tracking',
+              component: () => import('../views/OrderTrackingView.vue')
        }
 ]
 

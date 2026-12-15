@@ -1,12 +1,16 @@
-import { onBeforeUnmount, ref } from 'vue'
+
+import { onBeforeUnmount, ref, unref, watch } from 'vue'
 import api from '../services/api'
 
 const POLL_INTERVAL = 8000
 
-const FINAL_STATUS = [
-       'delivered',
-       'canceled'
-]
+const STORE_LOCATION = {
+       name: 'LancheSystem',
+       lat: -3.8546111,
+       lng: -38.4575278
+}
+
+const FINAL_STATUS = ['delivered', 'canceled']
 
 const STATUS_MAP = {
        PENDING: 'pending',
@@ -25,31 +29,33 @@ function getHistoryDate(history, status) {
 function formatDestination(address) {
        if (!address || typeof address !== 'object') return null
 
-       const street = [
-              address.street,
-              address.number
-       ].filter(Boolean).join(', ')
+       const street = [address.street, address.number]
+              .filter(Boolean)
+              .join(', ')
 
-       const location = [
-              address.neighborhood,
-              address.city
-       ].filter(Boolean).join(' - ')
+       const neighborhood = address.neighborhood || ''
+       const city = address.city || ''
+       const state = address.state || ''
 
-       return [street, location].filter(Boolean).join(' · ')
+       const location = [neighborhood, city, state]
+              .filter(Boolean)
+              .join(' - ')
+
+       return [street, address.complement, location]
+              .filter(Boolean)
+              .join(' · ')
 }
 
 function transformOrder(data) {
        const history = data.history ?? []
+       const address = data.deliveryAddress
 
-       const destination = formatDestination(data.deliveryAddress)
+       const destinationAddress = formatDestination(address)
 
        return {
               id: data.id,
-
               code: `#${data.orderNumber}`,
-
               status: STATUS_MAP[data.status] ?? 'pending',
-
               fulfillment: data.fulfillment,
 
               timeline: {
@@ -59,9 +65,7 @@ function transformOrder(data) {
                             null,
 
                      preparingAt: getHistoryDate(history, 'PREPARING'),
-
                      readyAt: getHistoryDate(history, 'READY'),
-
                      onTheWayAt: getHistoryDate(history, 'OUT_FOR_DELIVERY'),
 
                      deliveredAt:
@@ -70,23 +74,15 @@ function transformOrder(data) {
                             null
               },
 
-              estimatedArrival: null,
+              store: STORE_LOCATION,
 
-              store: {
-                     name: 'LancheSystem',
-                     lat: null,
-                     lng: null
-              },
-
-              destination: destination
+              destination: destinationAddress
                      ? {
-                            address: destination,
-                            lat: null,
-                            lng: null
+                            address: destinationAddress,
+                            lat: address?.lat ?? address?.latitude ?? null,
+                            lng: address?.lng ?? address?.longitude ?? null
                      }
                      : null,
-
-              courier: null,
 
               items: (data.items ?? []).map(item => ({
                      id: item.id,
@@ -95,7 +91,6 @@ function transformOrder(data) {
                      quantity: item.quantity,
                      unitPrice: Number(item.unitPrice),
                      total: Number(item.total),
-
                      notes: item.observations,
 
                      addons: (item.addons ?? []).map(addon =>
@@ -108,53 +103,64 @@ function transformOrder(data) {
               total: Number(data.total ?? 0),
 
               deliveryStatus: data.delivery?.status ?? null,
-
               createdAt: data.createdAt,
               canceledAt: data.cancelledAt ?? null
        }
 }
 
-/*
- * Acompanha pedido público por token.
- *
- * Endpoint:
- * GET /orders/track/:token
- *
- * O token é uma credencial privada de acesso ao acompanhamento.
- * Não utilize orderNumber ou UUID como substituto.
- *
- * orderId === 'demo' liga uma simulação local.
- */
-
-export function useOrderTracking(token) {
+export function useOrderTracking(tokenSource) {
        const order = ref(null)
        const loading = ref(true)
        const error = ref('')
 
        let pollTimer = null
-       let stopDemo = null
+       let requestVersion = 0
+
+       function getToken() {
+              return unref(
+                     typeof tokenSource === 'function'
+                            ? tokenSource()
+                            : tokenSource
+              )
+       }
 
        function stop() {
               clearInterval(pollTimer)
               pollTimer = null
-
-              stopDemo?.()
-              stopDemo = null
+              requestVersion++
        }
 
        async function refresh() {
+              const token = getToken()
+
+              if (!token) {
+                     error.value = 'Token de acompanhamento não informado.'
+                     loading.value = false
+                     return
+              }
+
+              const currentRequest = ++requestVersion
+
               try {
-                     const { data } = await api.get(
+                     const { data: response } = await api.get(
                             `/orders/track/${encodeURIComponent(token)}`
                      )
 
-                     order.value = transformOrder(data.data)
+                     if (currentRequest !== requestVersion) return
+
+                     const result = response?.data ?? response
+                     const publicOrder = result?.order ?? result
+
+                     order.value = transformOrder(publicOrder)
                      error.value = ''
 
                      if (FINAL_STATUS.includes(order.value.status)) {
-                            stop()
+                            clearInterval(pollTimer)
+                            pollTimer = null
                      }
               } catch (err) {
+                     if (currentRequest !== requestVersion) return
+
                      console.error('Erro ao carregar pedido:', err)
 
                      if (!order.value) {
@@ -164,32 +170,54 @@ export function useOrderTracking(token) {
                                           : 'Não foi possível carregar o pedido. Tente novamente.'
                      }
               } finally {
-                     loading.value = false
+                     if (currentRequest === requestVersion) {
+                            loading.value = false
+                     }
               }
        }
 
        function start() {
               stop()
+
+              order.value = null
               error.value = ''
-
-              if (token === 'demo') {
-                     loading.value = false
-                     stopDemo = startDemo(order)
-                     return
-              }
-
-              if (!token) {
-                     loading.value = false
-                     error.value = 'Token de acompanhamento não informado.'
-                     return
-              }
-
               loading.value = true
 
-              refresh()
+              const token = getToken()
 
+              if (!token) {
+                     error.value = 'Token de acompanhamento não informado.'
+                     loading.value = false
+                     return
+              }
+
+              if (token === 'demo') {
+                     order.value = {
+                            id: 'demo',
+                            code: '#DEMO',
+                            status: 'preparing',
+                            fulfillment: 'DELIVERY',
+                            store: STORE_LOCATION,
+                            destination: null,
+                            timeline: {},
+                            items: [],
+                            subtotal: 0,
+                            deliveryFee: 0,
+                            total: 0
+                     }
+
+                     loading.value = false
+                     return
+              }
+
+              refresh()
               pollTimer = setInterval(refresh, POLL_INTERVAL)
        }
+
+       watch(
+              () => getToken(),
+              () => start()
+       )
 
        onBeforeUnmount(stop)
 
@@ -201,123 +229,4 @@ export function useOrderTracking(token) {
               stop,
               refresh
        }
-}
-
-/* ==========================================
-   SIMULAÇÃO LOCAL
-========================================== */
-
-function startDemo(order) {
-       const TOTAL = 72
-
-       const store = {
-              name: 'LancheSystem',
-              lat: -3.8905,
-              lng: -38.459
-       }
-
-       const destination = {
-              address: 'Rua das Flores, 123 - Centro',
-              lat: -3.8795,
-              lng: -38.4405
-       }
-
-       const items = [
-              {
-                     name: 'X-Burguer Artesanal',
-                     quantity: 1,
-                     total: 23.9,
-                     addons: ['1x Bacon extra']
-              },
-              {
-                     name: 'Refrigerante 350 ml',
-                     quantity: 1,
-                     total: 6,
-                     addons: []
-              }
-       ]
-
-       const startedAt = Date.now()
-
-       const iso = seconds =>
-              new Date(startedAt + seconds * 1000).toISOString()
-
-       function tick() {
-              const t = (Date.now() - startedAt) / 1000
-
-              const status =
-                     t < 6
-                            ? 'confirmed'
-                            : t < 14
-                                   ? 'preparing'
-                                   : t < TOTAL
-                                          ? 'on_the_way'
-                                          : 'delivered'
-
-              const progress = Math.min(
-                     1,
-                     Math.max(0, (t - 14) / (TOTAL - 14))
-              )
-
-              const remaining = status === 'delivered'
-                     ? 0
-                     : Math.ceil(((TOTAL - t) / TOTAL) * 24)
-
-              order.value = {
-                     id: 'demo',
-                     code: 'LS2456783',
-                     status,
-
-                     timeline: {
-                            confirmedAt: iso(0),
-                            preparingAt: t >= 6 ? iso(6) : null,
-                            onTheWayAt: t >= 14 ? iso(14) : null,
-                            deliveredAt: t >= TOTAL ? iso(TOTAL) : null
-                     },
-
-                     estimatedArrival: new Date(
-                            Date.now() + remaining * 60000
-                     ).toISOString(),
-
-                     store,
-
-                     destination,
-
-                     courier:
-                            t >= 14
-                                   ? {
-                                          name: 'Carlos Silva',
-                                          photo: null,
-                                          rating: 4.9,
-                                          phone: '85988462790',
-
-                                          lat:
-                                                 store.lat +
-                                                 (destination.lat - store.lat) * progress,
-
-                                          lng:
-                                                 store.lng +
-                                                 (destination.lng - store.lng) * progress
-                                   }
-                                   : null,
-
-                     items,
-
-                     subtotal: 29.9,
-                     deliveryFee: 0,
-                     total: 29.9
-              }
-       }
-
-       tick()
-
-       const timer = setInterval(() => {
-              tick()
-
-              if (Date.now() - startedAt > TOTAL * 1000) {
-                     clearInterval(timer)
-              }
-       }, 1000)
-
-       return () => clearInterval(timer)
 }

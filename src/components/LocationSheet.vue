@@ -29,7 +29,10 @@ const form = ref({
        complement: '',
        deliveryZoneId: '',
        zipCode: '',
-       reference: ''
+       reference: '',
+       lat: null,
+       lng: null,
+       source: 'manual'
 })
 
 const selectedZone = computed(() =>
@@ -51,6 +54,12 @@ function close() {
        emit('update:open', false)
 }
 
+function clearCoordinates() {
+       form.value.lat = null
+       form.value.lng = null
+       form.value.source = 'manual'
+}
+
 function fillSavedAddress() {
        const saved = delivery.value
 
@@ -60,7 +69,10 @@ function fillSavedAddress() {
               complement: saved?.complement || '',
               deliveryZoneId: saved?.deliveryZoneId || '',
               zipCode: saved?.zipCode || '',
-              reference: saved?.reference || ''
+              reference: saved?.reference || '',
+              lat: saved?.lat ?? null,
+              lng: saved?.lng ?? null,
+              source: saved?.source === 'gps' ? 'gps' : 'manual'
        }
 
        mode.value = saved?.mode || 'delivery'
@@ -75,7 +87,6 @@ watch(
 
               await loadDeliveryZones()
 
-              // Recupera a região salva, se ainda estiver disponível.
               if (
                      delivery.value?.deliveryZoneId &&
                      zones.value.some(
@@ -89,17 +100,19 @@ watch(
 )
 
 function selectZone() {
-       // O bairro e a cidade são definidos pela região cadastrada.
-       // Não dependem de digitação livre do cliente.
+       // A região selecionada define bairro, cidade e taxa.
 }
 
 async function allowLocation() {
        const success = await detectLocation()
 
        if (success) {
-              form.value.street = delivery.value?.street || form.value.street
-              form.value.number = delivery.value?.number || form.value.number
-              form.value.zipCode = delivery.value?.zipCode || form.value.zipCode
+              form.value.street = delivery.value?.street || ''
+              form.value.number = delivery.value?.number || ''
+              form.value.zipCode = delivery.value?.zipCode || ''
+              form.value.lat = delivery.value?.lat ?? null
+              form.value.lng = delivery.value?.lng ?? null
+              form.value.source = 'gps'
        }
 }
 
@@ -122,7 +135,7 @@ function saveAddress() {
        try {
               setDeliveryAddress({
                      ...form.value,
-                     source: delivery.value?.source === 'gps' ? 'gps' : 'manual'
+                     source: form.value.source
               })
 
               close()
@@ -191,6 +204,12 @@ function choosePickup() {
                                    {{ message }}
                             </p>
 
+                            <p v-if="form.source === 'gps' && form.lat !== null && form.lng !== null"
+                                   class="sheet-success">
+                                   <span class="material-symbols-rounded">check_circle</span>
+                                   Localização GPS obtida.
+                            </p>
+
                             <div class="sheet-divider">
                                    <span>Dados do endereço</span>
                             </div>
@@ -199,13 +218,14 @@ function choosePickup() {
                                    <span class="material-symbols-rounded">edit_location_alt</span>
 
                                    <input v-model="form.street" type="text" placeholder="Rua ou avenida"
-                                          autocomplete="address-line1" />
+                                          autocomplete="address-line1" @input="clearCoordinates" />
                             </label>
 
                             <label class="address-field">
                                    <span class="material-symbols-rounded">pin</span>
 
-                                   <input v-model="form.number" type="text" placeholder="Número ou s/n" />
+                                   <input v-model="form.number" type="text" placeholder="Número ou s/n"
+                                          @input="clearCoordinates" />
                             </label>
 
                             <label class="address-field">

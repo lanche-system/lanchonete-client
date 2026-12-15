@@ -1,3 +1,4 @@
+
 import { computed, ref } from 'vue'
 import api from '../services/api'
 
@@ -30,6 +31,20 @@ function save(value) {
        }
 }
 
+function validCoordinates(lat, lng) {
+       const latitude = Number(lat)
+       const longitude = Number(lng)
+
+       return (
+              Number.isFinite(latitude) &&
+              Number.isFinite(longitude) &&
+              latitude >= -90 &&
+              latitude <= 90 &&
+              longitude >= -180 &&
+              longitude <= 180
+       )
+}
+
 /*
  * Busca as regiões cadastradas no administrativo.
  * A API pública retorna somente regiões ativas.
@@ -45,7 +60,6 @@ async function loadDeliveryZones() {
                      ? data.data
                      : []
 
-              // Atualiza a taxa salva caso a região continue disponível.
               if (delivery.value?.deliveryZoneId) {
                      const selected = zones.value.find(
                             zone => zone.id === delivery.value.deliveryZoneId
@@ -147,7 +161,6 @@ async function reverseGeocode(lat, lng) {
 
 /*
  * Obtém a localização GPS e preenche os dados encontrados.
- * A região de entrega ainda será escolhida pelo cliente.
  */
 async function detectLocation() {
        status.value = 'loading'
@@ -212,6 +225,12 @@ async function detectLocation() {
 
 /*
  * Salva endereço e região selecionada.
+ *
+ * Coordenadas só são aceitas quando vierem explicitamente
+ * do formulário e forem válidas.
+ *
+ * Não reutiliza coordenadas antigas automaticamente,
+ * evitando associar um endereço novo a um GPS anterior.
  */
 function setDeliveryAddress(addressData) {
        const zone = zones.value.find(
@@ -237,6 +256,10 @@ function setDeliveryAddress(addressData) {
               zone.city
        ].filter(Boolean).join(', ')
 
+       const coordinatesAreValid =
+              addressData.source === 'gps' &&
+              validCoordinates(addressData.lat, addressData.lng)
+
        save({
               mode: 'delivery',
 
@@ -252,10 +275,10 @@ function setDeliveryAddress(addressData) {
 
               address,
 
-              lat: addressData.lat ?? delivery.value?.lat ?? null,
-              lng: addressData.lng ?? delivery.value?.lng ?? null,
+              lat: coordinatesAreValid ? Number(addressData.lat) : null,
+              lng: coordinatesAreValid ? Number(addressData.lng) : null,
 
-              source: addressData.source || 'manual',
+              source: coordinatesAreValid ? 'gps' : 'manual',
 
               deliveryZoneId: zone.id,
               deliveryZoneName: zone.name,
@@ -265,7 +288,6 @@ function setDeliveryAddress(addressData) {
 
 /*
  * Mantido para compatibilidade com chamadas antigas.
- * O endereço manual agora deve ser salvo com setDeliveryAddress().
  */
 function setManualAddress(text) {
        save({
