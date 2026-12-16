@@ -3,25 +3,56 @@
 
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="X-UA-Compatible" content="IE=7">
-  <meta http-equiv="X-UA-Compatible" content="ie=edge">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>lanchonete-client</title>
-  <link rel="manifest" href="/manifest.webmanifest" />
 
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+
+  <!-- Compatibilidade -->
+  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
+
+  <!-- SEO -->
+  <title>Sou Um Milagre</title>
+
+  <meta name="description"
+    content="Peça seus lanches favoritos na Sou Um Milagre! Confira nosso cardápio, escolha seus produtos e faça seu pedido online de forma rápida e prática." />
+
+  <meta name="keywords"
+    content="Sou Um Milagre, lanchonete, hambúrgueres, sanduíches, lanches, bebidas, delivery, pedidos online" />
+
+  <meta name="author" content="Sou Um Milagre" />
+  <meta name="robots" content="index, follow" />
+  <meta name="googlebot" content="index, follow" />
+
+  <!-- Identidade do aplicativo -->
+  <meta name="application-name" content="Sou Um Milagre" />
+  <meta name="apple-mobile-web-app-title" content="Sou Um Milagre" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+
+  <!-- PWA -->
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="/icons/icon-192.png" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
 
   <meta name="theme-color" content="#8B0000" />
+  <meta name="background-color" content="#FFFFFF" />
 
-  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <!-- Open Graph: compartilhamento em redes sociais -->
+  <meta property="og:type" content="website" />
+  <meta property="og:locale" content="pt_BR" />
+  <meta property="og:site_name" content="Sou Um Milagre" />
+  <meta property="og:title" content="Sou Um Milagre | Peça seu lanche!" />
+  <meta property="og:description"
+    content="Confira nosso cardápio e faça seu pedido online de maneira rápida e prática." />
+  <meta property="og:image" content="/icons/icon-512.png" />
 
-  <meta name="apple-mobile-web-app-title" content="Lanchonete" />
-
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <!-- Cor do navegador -->
+  <meta name="msapplication-TileColor" content="#8B0000" />
 </head>
 
 <body>
   <div id="app"></div>
+
   <script type="module" src="/src/main.js"></script>
 </body>
 
