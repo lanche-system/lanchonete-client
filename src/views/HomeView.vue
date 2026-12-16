@@ -1,10 +1,10 @@
+
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import '@google/model-viewer'
 
 import CheckoutSheet from '../components/CheckoutSheet.vue'
 import OrderTracking from '../components/OrderTracking.vue'
-import { useAuth } from '../composables/useAuth'
 import api from '../services/api'
 import { getTrackingToken } from '../utils/order-push-storage'
 
@@ -222,7 +222,7 @@ async function restoreTracking() {
               return
        }
 
-       // 3. Recupera os dados para "Meus pedidos".
+       // 3. Recupera os dados do último pedido.
        trackingToken.value =
               localStorage.getItem('lanchesystem-active-order-token') || ''
 
@@ -231,20 +231,12 @@ async function restoreTracking() {
 }
 
 /* ==========================================
-   MENU LATERAL E AUTENTICAÇÃO
+   MENU LATERAL
 ========================================== */
 
 const menuOpen = ref(false)
 
-const {
-       user,
-       isLoggedIn,
-       loadUser,
-       logout
-} = useAuth()
-
 const menuItems = [
-       { id: 'account', label: 'Minha conta', icon: 'person' },
        { id: 'orders', label: 'Meus pedidos', icon: 'receipt_long' },
        { id: 'about', label: 'Sobre a loja', icon: 'storefront' },
        { id: 'whatsapp', label: 'Falar com a loja', icon: 'chat' }
@@ -263,8 +255,9 @@ function openWhatsapp() {
 }
 
 function menuAction(item) {
+       menuOpen.value = false
+
        if (item.id === 'whatsapp') {
-              menuOpen.value = false
               openWhatsapp()
               return
        }
@@ -277,8 +270,6 @@ function menuAction(item) {
        }
 
        if (item.id === 'orders') {
-              menuOpen.value = false
-
               if (activeOrderId.value && trackingToken.value) {
                      openTracking(
                             activeOrderId.value,
@@ -288,17 +279,7 @@ function menuAction(item) {
               }
 
               showToast('Você ainda não possui pedidos para acompanhar.')
-              return
        }
-
-       if (!isLoggedIn.value) {
-              showToast(
-                     'Você cria sua conta ao finalizar o primeiro pedido.'
-              )
-              return
-       }
-
-       showToast('Em breve.')
 }
 
 /* ==========================================
@@ -340,8 +321,7 @@ const searchInput = ref(null)
 const navItems = [
        { id: 'home', label: 'Início', icon: 'home' },
        { id: 'search', label: 'Buscar', icon: 'search' },
-       { id: 'orders', label: 'Pedidos', icon: 'receipt_long' },
-       { id: 'account', label: 'Conta', icon: 'person' }
+       { id: 'orders', label: 'Pedidos', icon: 'receipt_long' }
 ]
 
 function goToTab(item) {
@@ -789,38 +769,11 @@ function onOrderPlaced(payload) {
 }
 
 /* ==========================================
-   LOGOUT
-========================================== */
-
-function onLogout() {
-       logout()
-
-       activeOrderId.value = ''
-       trackingToken.value = ''
-       trackingOrderId.value = null
-
-       localStorage.removeItem(
-              'lanchesystem-active-order'
-       )
-
-       localStorage.removeItem(
-              'lanchesystem-active-order-token'
-       )
-
-       updateTrackingUrl()
-
-       menuOpen.value = false
-
-       showToast('Você saiu da conta.')
-}
-
-/* ==========================================
    CICLO DE VIDA
 ========================================== */
 
 onMounted(() => {
        loadProducts()
-       loadUser()
 
        restoreTracking()
 
@@ -853,19 +806,33 @@ onBeforeUnmount(() => {
               <!-- CAPA DA LOJA -->
               <header class="store-cover">
                      <div class="cover-actions">
-                            <button class="round-button" aria-label="Abrir menu" @click="menuOpen = true">
+                            <button
+                                   class="round-button"
+                                   aria-label="Abrir menu"
+                                   @click="menuOpen = true"
+                            >
                                    <span class="material-symbols-rounded">menu</span>
                             </button>
 
                             <div class="cover-actions-right">
-                                   <button class="round-button" @click="shareStore" aria-label="Compartilhar">
+                                   <button
+                                          class="round-button"
+                                          @click="shareStore"
+                                          aria-label="Compartilhar"
+                                   >
                                           <span class="material-symbols-rounded">ios_share</span>
                                    </button>
 
-                                   <button class="round-button favorite" :class="{ active: storeFavorite }"
+                                   <button
+                                          class="round-button favorite"
+                                          :class="{ active: storeFavorite }"
                                           @click="toggleStoreFavorite"
-                                          :aria-label="storeFavorite ? 'Remover dos favoritos' : 'Favoritar loja'">
-                                          <span class="material-symbols-rounded" :class="{ filled: storeFavorite }">
+                                          :aria-label="storeFavorite ? 'Remover dos favoritos' : 'Favoritar loja'"
+                                   >
+                                          <span
+                                                 class="material-symbols-rounded"
+                                                 :class="{ filled: storeFavorite }"
+                                          >
                                                  favorite
                                           </span>
                                    </button>
@@ -892,16 +859,24 @@ onBeforeUnmount(() => {
                      <div class="search-box">
                             <span class="material-symbols-rounded">search</span>
 
-                            <input ref="searchInput" v-model="search" type="search"
-                                   placeholder="Busque por pratos ou lanches" />
+                            <input
+                                   ref="searchInput"
+                                   v-model="search"
+                                   type="search"
+                                   placeholder="Busque por pratos ou lanches"
+                            />
                      </div>
               </section>
 
               <!-- ABAS DE CATEGORIAS -->
               <nav class="menu-tabs" aria-label="Categorias do cardápio">
                      <div class="menu-tabs-inner">
-                            <button v-for="tab in tabs" :key="tab.id" :class="{ active: selectedCategory === tab.id }"
-                                   @click="selectTab(tab.id)">
+                            <button
+                                   v-for="tab in tabs"
+                                   :key="tab.id"
+                                   :class="{ active: selectedCategory === tab.id }"
+                                   @click="selectTab(tab.id)"
+                            >
                                    {{ tab.name }}
                             </button>
                      </div>
@@ -912,7 +887,11 @@ onBeforeUnmount(() => {
                      <h2 class="section-title">{{ sectionTitle }}</h2>
 
                      <div v-if="loading" class="loading-list">
-                            <div v-for="n in 4" :key="n" class="skeleton-card"></div>
+                            <div
+                                   v-for="n in 4"
+                                   :key="n"
+                                   class="skeleton-card"
+                            ></div>
                      </div>
 
                      <div v-else-if="errorMessage" class="empty-state">
@@ -927,12 +906,22 @@ onBeforeUnmount(() => {
                      </div>
 
                      <div v-else class="product-list">
-                            <article v-for="product in filteredProducts" :key="product.id" class="product-card"
-                                   role="button" tabindex="0" @click="openProduct(product)"
-                                   @keydown.enter="openProduct(product)">
+                            <article
+                                   v-for="product in filteredProducts"
+                                   :key="product.id"
+                                   class="product-card"
+                                   role="button"
+                                   tabindex="0"
+                                   @click="openProduct(product)"
+                                   @keydown.enter="openProduct(product)"
+                            >
                                    <div class="product-image">
-                                          <img v-if="product.image" :src="product.image" :alt="product.name"
-                                                 loading="lazy" />
+                                          <img
+                                                 v-if="product.image"
+                                                 :src="product.image"
+                                                 :alt="product.name"
+                                                 loading="lazy"
+                                          />
                                           <span v-else>🍔</span>
                                    </div>
 
@@ -944,8 +933,11 @@ onBeforeUnmount(() => {
                                           </span>
                                    </div>
 
-                                   <button class="add-product" :aria-label="`Adicionar ${product.name}`"
-                                          @click.stop="openProduct(product)">
+                                   <button
+                                          class="add-product"
+                                          :aria-label="`Adicionar ${product.name}`"
+                                          @click.stop="openProduct(product)"
+                                   >
                                           <span class="material-symbols-rounded">add</span>
                                    </button>
                             </article>
@@ -953,7 +945,11 @@ onBeforeUnmount(() => {
               </section>
 
               <!-- BARRA DO CARRINHO -->
-              <button v-if="cartQuantity" class="floating-cart" @click="showCart = true">
+              <button
+                     v-if="cartQuantity"
+                     class="floating-cart"
+                     @click="showCart = true"
+              >
                      <span class="cart-icon">
                             <span class="material-symbols-rounded filled">shopping_bag</span>
                             <i class="cart-badge">{{ cartQuantity }}</i>
@@ -973,9 +969,17 @@ onBeforeUnmount(() => {
 
               <!-- NAVEGAÇÃO INFERIOR -->
               <nav class="glass-nav" aria-label="Navegação principal">
-                     <button v-for="item in navItems" :key="item.id" :class="{ active: activeTab === item.id }"
-                            :aria-current="activeTab === item.id ? 'page' : undefined" @click="goToTab(item)">
-                            <span class="material-symbols-rounded" :class="{ filled: activeTab === item.id }">
+                     <button
+                            v-for="item in navItems"
+                            :key="item.id"
+                            :class="{ active: activeTab === item.id }"
+                            :aria-current="activeTab === item.id ? 'page' : undefined"
+                            @click="goToTab(item)"
+                     >
+                            <span
+                                   class="material-symbols-rounded"
+                                   :class="{ filled: activeTab === item.id }"
+                            >
                                    {{ item.icon }}
                             </span>
                             <small>{{ item.label }}</small>
@@ -983,28 +987,55 @@ onBeforeUnmount(() => {
               </nav>
 
               <!-- DETALHES DO PRODUTO -->
-              <div v-if="selectedProduct" class="modal-overlay product-detail-overlay" @click.self="closeProduct">
-                     <section class="product-modal product-detail-modal" role="dialog" aria-modal="true"
-                            :aria-label="`Detalhes de ${selectedProduct.name}`">
+              <div
+                     v-if="selectedProduct"
+                     class="modal-overlay product-detail-overlay"
+                     @click.self="closeProduct"
+              >
+                     <section
+                            class="product-modal product-detail-modal"
+                            role="dialog"
+                            aria-modal="true"
+                            :aria-label="`Detalhes de ${selectedProduct.name}`"
+                     >
 
                             <!-- IMAGEM / MODELO 3D -->
-                            <div class="product-detail-hero" :class="{ 'has-3d-model': selectedProduct.modelUrl }">
-                                   <component v-if="selectedProduct.modelUrl" :is="'model-viewer'"
-                                          :src="selectedProduct.modelUrl" :alt="`Modelo 3D de ${selectedProduct.name}`"
-                                          camera-controls auto-rotate rotation-per-second="20deg" shadow-intensity="1"
-                                          exposure="1" loading="eager" interaction-prompt="auto"
-                                          class="product-3d-viewer" />
+                            <div
+                                   class="product-detail-hero"
+                                   :class="{ 'has-3d-model': selectedProduct.modelUrl }"
+                            >
+                                   <component
+                                          v-if="selectedProduct.modelUrl"
+                                          :is="'model-viewer'"
+                                          :src="selectedProduct.modelUrl"
+                                          :alt="`Modelo 3D de ${selectedProduct.name}`"
+                                          camera-controls
+                                          auto-rotate
+                                          rotation-per-second="20deg"
+                                          shadow-intensity="1"
+                                          exposure="1"
+                                          loading="eager"
+                                          interaction-prompt="auto"
+                                          class="product-3d-viewer"
+                                   />
 
-                                   <img v-else-if="selectedProduct.image" :src="selectedProduct.image"
-                                          :alt="selectedProduct.name" />
+                                   <img
+                                          v-else-if="selectedProduct.image"
+                                          :src="selectedProduct.image"
+                                          :alt="selectedProduct.name"
+                                   />
 
                                    <div v-else class="product-detail-placeholder">
                                           🍔
                                    </div>
 
                                    <div class="product-hero-top">
-                                          <button class="product-hero-button" type="button" @click="closeProduct"
-                                                 aria-label="Voltar ao cardápio">
+                                          <button
+                                                 class="product-hero-button"
+                                                 type="button"
+                                                 @click="closeProduct"
+                                                 aria-label="Voltar ao cardápio"
+                                          >
                                                  <span class="material-symbols-rounded">arrow_back</span>
                                           </button>
 
@@ -1013,7 +1044,10 @@ onBeforeUnmount(() => {
                                           <span class="product-hero-spacer"></span>
                                    </div>
 
-                                   <div v-if="selectedProduct.modelUrl" class="model-3d-label">
+                                   <div
+                                          v-if="selectedProduct.modelUrl"
+                                          class="model-3d-label"
+                                   >
                                           <span class="material-symbols-rounded">3d_rotation</span>
                                           Arraste para girar · Pinça para zoom
                                    </div>
@@ -1040,14 +1074,19 @@ onBeforeUnmount(() => {
                                                         </strong>
                                                  </div>
 
-                                                 <p v-if="selectedProduct.description"
-                                                        class="product-detail-description">
+                                                 <p
+                                                        v-if="selectedProduct.description"
+                                                        class="product-detail-description"
+                                                 >
                                                         {{ selectedProduct.description }}
                                                  </p>
                                           </header>
 
                                           <!-- VARIANTES -->
-                                          <section v-if="productVariants.length" class="product-option-section">
+                                          <section
+                                                 v-if="productVariants.length"
+                                                 class="product-option-section"
+                                          >
                                                  <div class="product-section-heading">
                                                         <div>
                                                                <h3>Escolha uma opção</h3>
@@ -1058,10 +1097,14 @@ onBeforeUnmount(() => {
                                                  </div>
 
                                                  <div class="product-variant-list">
-                                                        <label v-for="variant in productVariants" :key="variant.id"
-                                                               class="product-variant-option" :class="{
+                                                        <label
+                                                               v-for="variant in productVariants"
+                                                               :key="variant.id"
+                                                               class="product-variant-option"
+                                                               :class="{
                                                                       selected: selectedVariant?.id === variant.id
-                                                               }">
+                                                               }"
+                                                        >
                                                                <span class="custom-radio">
                                                                       <span></span>
                                                                </span>
@@ -1071,14 +1114,21 @@ onBeforeUnmount(() => {
                                                                       <small>{{ formatPrice(variant.price) }}</small>
                                                                </span>
 
-                                                               <input v-model="selectedVariant" type="radio"
-                                                                      :value="variant" :aria-label="variant.name" />
+                                                               <input
+                                                                      v-model="selectedVariant"
+                                                                      type="radio"
+                                                                      :value="variant"
+                                                                      :aria-label="variant.name"
+                                                               />
                                                         </label>
                                                  </div>
                                           </section>
 
                                           <!-- ADICIONAIS -->
-                                          <section v-if="productAddons.length" class="product-option-section">
+                                          <section
+                                                 v-if="productAddons.length"
+                                                 class="product-option-section"
+                                          >
                                                  <div class="product-section-heading">
                                                         <div>
                                                                <h3>Personalize seu pedido</h3>
@@ -1089,13 +1139,15 @@ onBeforeUnmount(() => {
                                                  </div>
 
                                                  <div class="product-addon-list">
-                                                        <div v-for="addon in productAddons" :key="addon.addonId"
-                                                               class="product-addon-option">
+                                                        <div
+                                                               v-for="addon in productAddons"
+                                                               :key="addon.addonId"
+                                                               class="product-addon-option"
+                                                        >
                                                                <div class="addon-information">
                                                                       <strong>{{ addon.addon?.name }}</strong>
 
-                                                                      <small
-                                                                             :class="{ 'addon-included': addon.isIncluded }">
+                                                                      <small :class="{ 'addon-included': addon.isIncluded }">
                                                                              {{
                                                                                     addon.isIncluded
                                                                                            ? 'Incluso no produto'
@@ -1105,23 +1157,26 @@ onBeforeUnmount(() => {
                                                                </div>
 
                                                                <div class="addon-quantity-control">
-                                                                      <button type="button"
+                                                                      <button
+                                                                             type="button"
                                                                              @click="updateAddon(addon, -1)"
                                                                              :disabled="!addonQuantity(addon.addonId)"
-                                                                             :aria-label="`Remover ${addon.addon?.name}`">
-                                                                             <span
-                                                                                    class="material-symbols-rounded">remove</span>
+                                                                             :aria-label="`Remover ${addon.addon?.name}`"
+                                                                      >
+                                                                             <span class="material-symbols-rounded">remove</span>
                                                                       </button>
 
-                                                                      <strong>{{ addonQuantity(addon.addonId)
-                                                                             }}</strong>
+                                                                      <strong>
+                                                                             {{ addonQuantity(addon.addonId) }}
+                                                                      </strong>
 
-                                                                      <button type="button"
+                                                                      <button
+                                                                             type="button"
                                                                              @click="updateAddon(addon, 1)"
                                                                              :disabled="addonQuantity(addon.addonId) >= (addon.maxQuantity || 99)"
-                                                                             :aria-label="`Adicionar ${addon.addon?.name}`">
-                                                                             <span
-                                                                                    class="material-symbols-rounded">add</span>
+                                                                             :aria-label="`Adicionar ${addon.addon?.name}`"
+                                                                      >
+                                                                             <span class="material-symbols-rounded">add</span>
                                                                       </button>
                                                                </div>
                                                         </div>
@@ -1137,9 +1192,13 @@ onBeforeUnmount(() => {
                                                         </div>
                                                  </div>
 
-                                                 <textarea v-model="productNotes" class="product-notes"
-                                                        placeholder="Ex.: sem cebola, molho separado..." rows="3"
-                                                        maxlength="500"></textarea>
+                                                 <textarea
+                                                        v-model="productNotes"
+                                                        class="product-notes"
+                                                        placeholder="Ex.: sem cebola, molho separado..."
+                                                        rows="3"
+                                                        maxlength="500"
+                                                 ></textarea>
                                           </section>
 
                                           <!-- QUANTIDADE -->
@@ -1152,16 +1211,21 @@ onBeforeUnmount(() => {
                                                  </div>
 
                                                  <div class="product-main-quantity">
-                                                        <button type="button"
+                                                        <button
+                                                               type="button"
                                                                @click="productQuantity = Math.max(1, productQuantity - 1)"
-                                                               aria-label="Diminuir quantidade">
+                                                               aria-label="Diminuir quantidade"
+                                                        >
                                                                <span class="material-symbols-rounded">remove</span>
                                                         </button>
 
                                                         <strong>{{ productQuantity }}</strong>
 
-                                                        <button type="button" @click="productQuantity++"
-                                                               aria-label="Aumentar quantidade">
+                                                        <button
+                                                               type="button"
+                                                               @click="productQuantity++"
+                                                               aria-label="Aumentar quantidade"
+                                                        >
                                                                <span class="material-symbols-rounded">add</span>
                                                         </button>
                                                  </div>
@@ -1170,12 +1234,20 @@ onBeforeUnmount(() => {
 
                                    <!-- RODAPÉ FIXO -->
                                    <footer class="product-detail-footer">
-                                          <button class="product-footer-cart" type="button"
-                                                 @click="closeProduct(); showCart = true" aria-label="Abrir carrinho">
+                                          <button
+                                                 class="product-footer-cart"
+                                                 type="button"
+                                                 @click="closeProduct(); showCart = true"
+                                                 aria-label="Abrir carrinho"
+                                          >
                                                  <span class="material-symbols-rounded">shopping_bag</span>
                                           </button>
 
-                                          <button class="product-footer-buy" type="button" @click="addToCart">
+                                          <button
+                                                 class="product-footer-buy"
+                                                 type="button"
+                                                 @click="addToCart"
+                                          >
                                                  <span>Adicionar ao carrinho</span>
                                                  <strong>
                                                         {{ formatPrice(selectedProductPrice * productQuantity) }}
@@ -1187,12 +1259,20 @@ onBeforeUnmount(() => {
               </div>
 
               <!-- CARRINHO -->
-              <div v-if="showCart" class="modal-overlay" @click.self="showCart = false">
+              <div
+                     v-if="showCart"
+                     class="modal-overlay"
+                     @click.self="showCart = false"
+              >
                      <section class="cart-modal">
                             <div class="cart-header">
                                    <h2>Seu carrinho</h2>
 
-                                   <button class="icon-button" @click="showCart = false" aria-label="Fechar">
+                                   <button
+                                          class="icon-button"
+                                          @click="showCart = false"
+                                          aria-label="Fechar"
+                                   >
                                           <span class="material-symbols-rounded">close</span>
                                    </button>
                             </div>
@@ -1203,7 +1283,11 @@ onBeforeUnmount(() => {
                             </div>
 
                             <div v-else class="cart-items">
-                                   <div v-for="item in cart" :key="item.id" class="cart-item">
+                                   <div
+                                          v-for="item in cart"
+                                          :key="item.id"
+                                          class="cart-item"
+                                   >
                                           <div class="cart-item-info">
                                                  <strong>{{ item.name }}</strong>
 
@@ -1211,7 +1295,10 @@ onBeforeUnmount(() => {
                                                         {{ item.variantName }}
                                                  </small>
 
-                                                 <small v-for="addon in item.addons" :key="addon.addonId">
+                                                 <small
+                                                        v-for="addon in item.addons"
+                                                        :key="addon.addonId"
+                                                 >
                                                         {{ addon.quantity }}x {{ addon.name }}
                                                  </small>
 
@@ -1229,7 +1316,10 @@ onBeforeUnmount(() => {
                                                         <button @click="changeCartQuantity(item.id, 1)">+</button>
                                                  </div>
 
-                                                 <button class="remove-item" @click="removeCartItem(item.id)">
+                                                 <button
+                                                        class="remove-item"
+                                                        @click="removeCartItem(item.id)"
+                                                 >
                                                         Remover
                                                  </button>
                                           </div>
@@ -1252,41 +1342,69 @@ onBeforeUnmount(() => {
 
               <!-- FINALIZAR PEDIDO -->
               <!-- Endereço, CEP, GPS e taxa de entrega são tratados dentro do CheckoutSheet. -->
-              <CheckoutSheet v-model:open="checkoutOpen" :cart="cart" :subtotal="cartTotal" @placed="onOrderPlaced" />
+              <CheckoutSheet
+                     v-model:open="checkoutOpen"
+                     :cart="cart"
+                     :subtotal="cartTotal"
+                     @placed="onOrderPlaced"
+              />
 
               <!-- ACOMPANHAMENTO -->
-              <OrderTracking v-if="trackingOrderId" :order-id="trackingOrderId" :tracking-token="trackingToken"
-                     :dark="isDark" :store-whatsapp="store.whatsapp" @close="closeTracking" />
+              <OrderTracking
+                     v-if="trackingOrderId"
+                     :order-id="trackingOrderId"
+                     :tracking-token="trackingToken"
+                     :dark="isDark"
+                     :store-whatsapp="store.whatsapp"
+                     @close="closeTracking"
+              />
 
               <!-- MENU LATERAL -->
-              <div v-if="menuOpen" class="drawer-overlay" @click.self="menuOpen = false">
-                     <aside class="drawer" role="dialog" aria-label="Menu">
+              <div
+                     v-if="menuOpen"
+                     class="drawer-overlay"
+                     @click.self="menuOpen = false"
+              >
+                     <aside
+                            class="drawer"
+                            role="dialog"
+                            aria-label="Menu da loja"
+                     >
+
+                            <!-- CABEÇALHO -->
                             <div class="drawer-header">
                                    <div class="drawer-avatar">
-                                          <span class="material-symbols-rounded filled">person</span>
+                                          <span class="material-symbols-rounded filled">
+                                                 restaurant
+                                          </span>
                                    </div>
 
                                    <div class="drawer-user">
-                                          <strong>
-                                                 {{ user?.name ? `Olá, ${user.name}` : 'Olá, visitante' }}
-                                          </strong>
+                                          <strong>Bem-vindo!</strong>
 
                                           <small>
-                                                 {{
-                                                        isLoggedIn
-                                                               ? 'Seus dados ficam salvos aqui.'
-                                                               : 'Você cria sua conta ao fazer o primeiro pedido.'
-                                                 }}
+                                                 O que deseja fazer?
                                           </small>
                                    </div>
 
-                                   <button class="icon-button" @click="menuOpen = false" aria-label="Fechar menu">
-                                          <span class="material-symbols-rounded">close</span>
+                                   <button
+                                          class="icon-button"
+                                          @click="menuOpen = false"
+                                          aria-label="Fechar menu"
+                                   >
+                                          <span class="material-symbols-rounded">
+                                                 close
+                                          </span>
                                    </button>
                             </div>
 
+                            <!-- OPÇÕES -->
                             <nav class="drawer-list">
-                                   <button v-for="item in menuItems" :key="item.id" @click="menuAction(item)">
+                                   <button
+                                          v-for="item in menuItems"
+                                          :key="item.id"
+                                          @click="menuAction(item)"
+                                   >
                                           <span class="material-symbols-rounded">
                                                  {{ item.icon }}
                                           </span>
@@ -1301,6 +1419,7 @@ onBeforeUnmount(() => {
                                    </button>
                             </nav>
 
+                            <!-- RODAPÉ -->
                             <div class="drawer-footer">
                                    <button @click="toggleTheme">
                                           <span class="material-symbols-rounded">
@@ -1311,13 +1430,8 @@ onBeforeUnmount(() => {
                                                  {{ isDark ? 'Tema claro' : 'Tema escuro' }}
                                           </span>
                                    </button>
-
-                                   <button v-if="isLoggedIn" @click="onLogout">
-                                          <span class="material-symbols-rounded">logout</span>
-
-                                          <span class="drawer-label">Sair da conta</span>
-                                   </button>
                             </div>
+
                      </aside>
               </div>
 

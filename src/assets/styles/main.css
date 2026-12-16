@@ -3740,3 +3740,66 @@ html::-webkit-scrollbar,
               min-height: 44px;
        }
 }
+
+
+/* ==========================================
+   MENU LATERAL RESPONSIVO
+========================================== */
+
+/* Notebook e telas maiores */
+@media (min-width: 700px) {
+       .drawer-overlay {
+              display: flex;
+              align-items: center;
+              justify-content: center;
+
+              padding: 24px;
+       }
+
+       .drawer {
+              width: min(420px, 100%);
+              height: auto;
+              max-height: min(680px, calc(100vh - 48px));
+
+              border-radius: 24px;
+              overflow: hidden;
+
+              box-shadow: 0 24px 80px rgba(0, 0, 0, .25);
+       }
+
+       .drawer-header {
+              padding: 26px 22px;
+       }
+
+       .drawer-avatar {
+              flex: 0 0 54px;
+              width: 54px;
+              height: 54px;
+       }
+
+       .drawer-user strong {
+              font-size: 17px;
+       }
+
+       .drawer-user small {
+              font-size: 13px;
+       }
+
+       .drawer-list {
+              padding: 14px 12px;
+       }
+
+       .drawer-list button,
+       .drawer-footer button {
+              padding: 16px 14px;
+              border-radius: 14px;
+       }
+
+       .drawer-label {
+              font-size: 15px;
+       }
+
+       .drawer-footer {
+              padding: 12px;
+       }
+}
