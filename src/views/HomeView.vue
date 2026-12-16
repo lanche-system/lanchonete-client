@@ -13,7 +13,7 @@ import { getTrackingToken } from '../utils/order-push-storage'
 ========================================== */
 
 const store = {
-       name: 'LancheSystem',
+       name: 'Sou Um Milagre',
        tags: 'Lanches, Hambúrgueres, Porções',
        whatsapp: '5585988462790'
 }
