@@ -1,0 +1,5 @@
+
+User-agent: *
+Allow: /
+
+Sitemap: https://sou-um-milagre.vercel.app/sitemap.xml
