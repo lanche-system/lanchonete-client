@@ -403,6 +403,177 @@ button:disabled {
        border-bottom-color: var(--accent);
 }
 
+
+/* ==========================================
+   CATEGORIAS SUPERIORES
+========================================== */
+
+.menu-tabs-sentinel {
+       width: 100%;
+       height: 1px;
+       pointer-events: none;
+}
+
+.menu-tabs {
+       position: relative;
+       z-index: 10;
+
+       background: var(--background);
+       border-bottom: 1px solid var(--border);
+}
+
+/* ==========================================
+   MODAL DE CATEGORIAS
+========================================== */
+
+.category-picker-overlay {
+       display: flex;
+       align-items: flex-end;
+       justify-content: center;
+
+       padding: 16px 12px calc(16px + env(safe-area-inset-bottom, 0px));
+
+       z-index: 100;
+}
+
+.category-picker-modal {
+       width: 100%;
+       max-width: 480px;
+       max-height: min(75dvh, 620px);
+
+       display: flex;
+       flex-direction: column;
+
+       overflow: hidden;
+
+       background: var(--background);
+       border: 1px solid var(--border);
+       border-radius: 24px;
+
+       box-shadow: 0 -8px 40px rgba(0, 0, 0, 0.12);
+}
+
+.category-picker-handle {
+       width: 38px;
+       height: 4px;
+
+       flex-shrink: 0;
+
+       margin: 12px auto 4px;
+
+       border-radius: 20px;
+       background: var(--border);
+}
+
+.category-picker-header {
+       display: flex;
+       align-items: center;
+       justify-content: space-between;
+
+       padding: 18px 20px;
+
+       border-bottom: 1px solid var(--border);
+}
+
+.category-picker-header h2 {
+       margin: 0;
+       color: var(--text);
+
+       font-size: 19px;
+       font-weight: 700;
+}
+
+.category-picker-header p {
+       margin: 5px 0 0;
+
+       color: var(--text-secondary);
+       font-size: 13px;
+}
+
+.category-picker-list {
+       padding: 8px 14px 16px;
+
+       overflow-y: auto;
+       overscroll-behavior: contain;
+}
+
+.category-picker-item {
+       width: 100%;
+
+       display: flex;
+       align-items: center;
+       justify-content: space-between;
+
+       padding: 16px 12px;
+
+       border: 0;
+       border-bottom: 1px solid var(--border);
+
+       background: transparent;
+       color: var(--text);
+
+       font-size: 15px;
+       font-weight: 500;
+
+       text-align: left;
+       cursor: pointer;
+
+       transition:
+              background 0.2s ease,
+              color 0.2s ease;
+}
+
+.category-picker-item:last-child {
+       border-bottom: 0;
+}
+
+.category-picker-item.active {
+       color: var(--accent);
+       font-weight: 700;
+}
+
+.category-picker-item .material-symbols-rounded {
+       font-size: 21px;
+}
+
+.category-picker-item:active {
+       background: var(--surface);
+}
+
+/* ==========================================
+   ANIMAÇÃO DO MODAL
+========================================== */
+
+.category-modal-enter-active,
+.category-modal-leave-active {
+       transition: opacity 0.22s ease;
+}
+
+.category-modal-enter-active .category-picker-modal,
+.category-modal-leave-active .category-picker-modal {
+       transition: transform 0.25s ease;
+}
+
+.category-modal-enter-from,
+.category-modal-leave-to {
+       opacity: 0;
+}
+
+.category-modal-enter-from .category-picker-modal,
+.category-modal-leave-to .category-picker-modal {
+       transform: translateY(35px);
+}
+
+/* ==========================================
+   NAVEGAÇÃO INFERIOR - 4 OPÇÕES
+========================================== */
+
+.glass-nav button {
+       flex: 1;
+       min-width: 0;
+}
+
+
 /* =========================================
    LISTA DE PRODUTOS
 ========================================= */

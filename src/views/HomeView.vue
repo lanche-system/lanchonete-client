@@ -1,5 +1,12 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import {
+       computed,
+       nextTick,
+       onBeforeUnmount,
+       onMounted,
+       ref
+} from 'vue'
+
 import '@google/model-viewer'
 
 import CheckoutSheet from '../components/CheckoutSheet.vue'
@@ -168,7 +175,6 @@ function openTracking(orderId, token = trackingToken.value) {
 
 function closeTracking() {
        trackingOrderId.value = null
-
        updateTrackingUrl()
 }
 
@@ -178,7 +184,6 @@ async function restoreTracking() {
        const publicToken = params.get('tracking')
        const pushOrderId = params.get('pushOrderId')
 
-       // 1. Notificação push: recupera o token pelo ID.
        if (pushOrderId) {
               try {
                      const savedToken = await getTrackingToken(pushOrderId)
@@ -215,13 +220,11 @@ async function restoreTracking() {
               }
        }
 
-       // 2. Link público de acompanhamento.
        if (publicToken) {
               openTracking('public', publicToken)
               return
        }
 
-       // 3. Recupera os dados do último pedido.
        trackingToken.value =
               localStorage.getItem('lanchesystem-active-order-token') || ''
 
@@ -282,48 +285,56 @@ function menuAction(item) {
 }
 
 /* ==========================================
-   TECLADO
-========================================== */
-
-function onKeydown(event) {
-       if (event.key !== 'Escape') return
-
-       menuOpen.value = false
-
-       if (trackingOrderId.value) {
-              closeTracking()
-              return
-       }
-
-       if (checkoutOpen.value) {
-              checkoutOpen.value = false
-              return
-       }
-
-       if (selectedProduct.value) {
-              closeProduct()
-              return
-       }
-
-       if (showCart.value) {
-              showCart.value = false
-       }
-}
-
-/* ==========================================
    NAVEGAÇÃO INFERIOR
 ========================================== */
 
 const activeTab = ref('home')
 const searchInput = ref(null)
 
+// Modal de categorias
+const categoriesOpen = ref(false)
+
+// Controle de visibilidade das categorias superiores
+const showTopCategories = ref(true)
+
+// Referências dos elementos
+const menuTabsSentinel = ref(null)
+const productsSection = ref(null)
+
+/*
+ * Detecta quando o usuário ultrapassa
+ * a posição original da navegação superior.
+ */
+function handleWindowScroll() {
+       if (!menuTabsSentinel.value) return
+
+       showTopCategories.value =
+              menuTabsSentinel.value.getBoundingClientRect().top >= 0
+}
+
+function openCategories() {
+       activeTab.value = 'categories'
+       categoriesOpen.value = true
+}
+
+function closeCategories() {
+       categoriesOpen.value = false
+       activeTab.value = 'home'
+}
+
 const navItems = [
        { id: 'home', label: 'Início', icon: 'home' },
+       { id: 'categories', label: 'Categorias', icon: 'grid_view' },
        { id: 'search', label: 'Buscar', icon: 'search' },
        { id: 'orders', label: 'Pedidos', icon: 'receipt_long' }
 ]
 
 function goToTab(item) {
+       if (item.id === 'categories') {
+              openCategories()
+              return
+       }
+
        activeTab.value = item.id
 
        if (item.id === 'home') {
@@ -349,6 +360,43 @@ function goToTab(item) {
        }
 
        menuAction(item)
+}
+
+/* ==========================================
+   TECLADO
+========================================== */
+
+function onKeydown(event) {
+       if (event.key !== 'Escape') return
+
+       if (categoriesOpen.value) {
+              closeCategories()
+              return
+       }
+
+       if (menuOpen.value) {
+              menuOpen.value = false
+              return
+       }
+
+       if (trackingOrderId.value) {
+              closeTracking()
+              return
+       }
+
+       if (checkoutOpen.value) {
+              checkoutOpen.value = false
+              return
+       }
+
+       if (selectedProduct.value) {
+              closeProduct()
+              return
+       }
+
+       if (showCart.value) {
+              showCart.value = false
+       }
 }
 
 /* ==========================================
@@ -521,6 +569,28 @@ async function loadProducts() {
                      'Não foi possível carregar o cardápio. Tente novamente.'
        } finally {
               loading.value = false
+       }
+}
+
+/* ==========================================
+   SELEÇÃO DE CATEGORIAS
+========================================== */
+
+async function selectTab(id, shouldScroll = false) {
+       selectedCategory.value = id
+       search.value = ''
+
+       if (categoriesOpen.value) {
+              closeCategories()
+       }
+
+       if (shouldScroll) {
+              await nextTick()
+
+              productsSection.value?.scrollIntoView({
+                     behavior: 'smooth',
+                     block: 'start'
+              })
        }
 }
 
@@ -719,11 +789,6 @@ function changeCartQuantity(id, amount) {
        item.total = item.unitPrice * item.quantity
 }
 
-function selectTab(id) {
-       selectedCategory.value = id
-       search.value = ''
-}
-
 /* ==========================================
    CHECKOUT
 ========================================== */
@@ -771,7 +836,7 @@ function onOrderPlaced(payload) {
    CICLO DE VIDA
 ========================================== */
 
-onMounted(() => {
+onMounted(async () => {
        loadProducts()
 
        restoreTracking()
@@ -783,16 +848,25 @@ onMounted(() => {
               openTracking('demo')
        }
 
+       window.addEventListener('keydown', onKeydown)
+
        window.addEventListener(
-              'keydown',
-              onKeydown
+              'scroll',
+              handleWindowScroll,
+              { passive: true }
        )
+
+       await nextTick()
+
+       handleWindowScroll()
 })
 
 onBeforeUnmount(() => {
+       window.removeEventListener('keydown', onKeydown)
+
        window.removeEventListener(
-              'keydown',
-              onKeydown
+              'scroll',
+              handleWindowScroll
        )
 
        clearTimeout(toastTimer)
@@ -849,8 +923,11 @@ onBeforeUnmount(() => {
                      </div>
               </section>
 
-              <!-- ABAS DE CATEGORIAS -->
-              <nav class="menu-tabs" aria-label="Categorias do cardápio">
+              <!-- MARCADOR DA POSIÇÃO DAS CATEGORIAS -->
+              <div ref="menuTabsSentinel" class="menu-tabs-sentinel"></div>
+
+              <!-- CATEGORIAS SUPERIORES -->
+              <nav v-if="showTopCategories" class="menu-tabs" aria-label="Categorias do cardápio">
                      <div class="menu-tabs-inner">
                             <button v-for="tab in tabs" :key="tab.id" :class="{ active: selectedCategory === tab.id }"
                                    @click="selectTab(tab.id)">
@@ -860,7 +937,7 @@ onBeforeUnmount(() => {
               </nav>
 
               <!-- PRODUTOS -->
-              <section class="products-section">
+              <section ref="productsSection" class="products-section">
                      <h2 class="section-title">{{ sectionTitle }}</h2>
 
                      <div v-if="loading" class="loading-list">
@@ -930,9 +1007,51 @@ onBeforeUnmount(() => {
                             <span class="material-symbols-rounded" :class="{ filled: activeTab === item.id }">
                                    {{ item.icon }}
                             </span>
+
                             <small>{{ item.label }}</small>
                      </button>
               </nav>
+
+              <!-- MODAL DE CATEGORIAS -->
+              <Transition name="category-modal">
+                     <div v-if="categoriesOpen" class="modal-overlay category-picker-overlay"
+                            @click.self="closeCategories">
+                            <section class="category-picker-modal" role="dialog" aria-modal="true"
+                                   aria-label="Escolher categoria">
+                                   <div class="category-picker-handle"></div>
+
+                                   <header class="category-picker-header">
+                                          <div>
+                                                 <h2>Explorar cardápio</h2>
+                                                 <p>Escolha o que deseja encontrar.</p>
+                                          </div>
+
+                                          <button class="icon-button" type="button" @click="closeCategories"
+                                                 aria-label="Fechar categorias">
+                                                 <span class="material-symbols-rounded">close</span>
+                                          </button>
+                                   </header>
+
+                                   <div class="category-picker-list">
+                                          <button v-for="tab in tabs" :key="tab.id" type="button"
+                                                 class="category-picker-item" :class="{
+                                                        active: selectedCategory === tab.id
+                                                 }" @click="selectTab(tab.id, true)">
+                                                 <span>{{ tab.name }}</span>
+
+                                                 <span v-if="selectedCategory === tab.id"
+                                                        class="material-symbols-rounded">
+                                                        check_circle
+                                                 </span>
+
+                                                 <span v-else class="material-symbols-rounded">
+                                                        chevron_right
+                                                 </span>
+                                          </button>
+                                   </div>
+                            </section>
+                     </div>
+              </Transition>
 
               <!-- DETALHES DO PRODUTO -->
               <div v-if="selectedProduct" class="modal-overlay product-detail-overlay" @click.self="closeProduct">
@@ -961,7 +1080,6 @@ onBeforeUnmount(() => {
                                           </button>
 
                                           <strong>Detalhes</strong>
-
                                           <span class="product-hero-spacer"></span>
                                    </div>
 
@@ -1204,7 +1322,6 @@ onBeforeUnmount(() => {
               </div>
 
               <!-- FINALIZAR PEDIDO -->
-              <!-- Endereço, CEP, GPS e taxa de entrega são tratados dentro do CheckoutSheet. -->
               <CheckoutSheet v-model:open="checkoutOpen" :cart="cart" :subtotal="cartTotal" @placed="onOrderPlaced" />
 
               <!-- ACOMPANHAMENTO -->
@@ -1225,16 +1342,11 @@ onBeforeUnmount(() => {
 
                                    <div class="drawer-user">
                                           <strong>Bem-vindo!</strong>
-
-                                          <small>
-                                                 O que deseja fazer?
-                                          </small>
+                                          <small>O que deseja fazer?</small>
                                    </div>
 
                                    <button class="icon-button" @click="menuOpen = false" aria-label="Fechar menu">
-                                          <span class="material-symbols-rounded">
-                                                 close
-                                          </span>
+                                          <span class="material-symbols-rounded">close</span>
                                    </button>
                             </div>
 
