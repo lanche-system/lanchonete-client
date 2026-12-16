@@ -187,15 +187,18 @@ button:disabled {
 }
 
 .store-logo {
-       overflow: hidden;
+  width: 52px;
+  height: 52px;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 14px;
 }
 
 .store-logo-image {
-       display: block;
-       width: 100%;
-       height: 100%;
-       object-fit: contain;
-       border-radius: 20px;
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
 }
 
 .store-logo span {
