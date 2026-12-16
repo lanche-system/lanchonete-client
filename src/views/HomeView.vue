@@ -1,12 +1,10 @@
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import '@google/model-viewer'
 
 import CheckoutSheet from '../components/CheckoutSheet.vue'
-import LocationSheet from '../components/LocationSheet.vue'
 import OrderTracking from '../components/OrderTracking.vue'
 import { useAuth } from '../composables/useAuth'
-import { useDelivery } from '../composables/useDelivery'
 import api from '../services/api'
 import { getTrackingToken } from '../utils/order-push-storage'
 
@@ -17,12 +15,6 @@ import { getTrackingToken } from '../utils/order-push-storage'
 const store = {
        name: 'LancheSystem',
        tags: 'Lanches, Hambúrgueres, Porções',
-       priceRange: '$$',
-       rating: '4,7',
-       reviews: '3,2 mil',
-       time: '20–30 min',
-       delivery: 'Entrega grátis',
-       deliveryFee: 0,
        whatsapp: '5585988462790'
 }
 
@@ -99,43 +91,11 @@ async function shareStore() {
 }
 
 /* ==========================================
-   ENTREGA E LOCALIZAÇÃO
-========================================== */
-
-const {
-       delivery,
-       label: deliveryLabel,
-       deliveryFee,
-       deliveryZoneId,
-       loadDeliveryZones
-} = useDelivery()
-
-const selectedDeliveryZoneId = computed(
-       () => deliveryZoneId.value
-)
-
-const prefillAddress = computed(
-       () => delivery.value || null
-)
-
-const locationOpen = ref(false)
-
-watch(locationOpen, isOpen => {
-       if (!isOpen) {
-              localStorage.setItem(
-                     'lanchesystem-location-asked',
-                     '1'
-              )
-       }
-})
-
-/* ==========================================
    NOTIFICAÇÕES
 ========================================== */
 
 const toast = ref('')
 let toastTimer = null
-let locationTimer = null
 
 function showToast(message) {
        toast.value = message
@@ -161,12 +121,6 @@ const activeOrderId = ref(
        localStorage.getItem('lanchesystem-active-order') || ''
 )
 
-/*
- * Atualiza o endereço do navegador sem recarregar a página.
- * O token permite que o cliente abra o acompanhamento
- * diretamente pelo link público.
- */
-
 function updateTrackingUrl(token = null) {
        const url = new URL(window.location.href)
 
@@ -181,14 +135,6 @@ function updateTrackingUrl(token = null) {
 
        window.history.replaceState({}, '', url.toString())
 }
-
-/*
- * Abre o acompanhamento.
- *
- * Para pedidos normais, exige um token válido.
- * Para links públicos, o ID pode ser apenas "public",
- * pois a consulta é realizada utilizando o token.
- */
 
 function openTracking(orderId, token = trackingToken.value) {
        if (orderId === 'demo') {
@@ -221,25 +167,11 @@ function openTracking(orderId, token = trackingToken.value) {
        updateTrackingUrl(token)
 }
 
-/*
- * Fecha somente a visualização.
- * Não apaga o pedido salvo no navegador.
- */
-
 function closeTracking() {
        trackingOrderId.value = null
 
        updateTrackingUrl()
 }
-
-/*
- * Recupera o acompanhamento ao abrir a aplicação.
- *
- * Prioridade:
- * 1. Token recebido pela URL.
- * 2. Último pedido salvo no navegador.
- */
-
 
 async function restoreTracking() {
        const params = new URLSearchParams(window.location.search)
@@ -248,7 +180,6 @@ async function restoreTracking() {
        const pushOrderId = params.get('pushOrderId')
 
        // 1. Notificação push: recupera o token pelo ID.
-       // O token nunca é enviado pelo Service Worker.
        if (pushOrderId) {
               try {
                      const savedToken = await getTrackingToken(pushOrderId)
@@ -291,15 +222,13 @@ async function restoreTracking() {
               return
        }
 
-       // 3. Recupera os dados para "Meus pedidos",
-       // sem abrir o acompanhamento automaticamente.
+       // 3. Recupera os dados para "Meus pedidos".
        trackingToken.value =
               localStorage.getItem('lanchesystem-active-order-token') || ''
 
        activeOrderId.value =
               localStorage.getItem('lanchesystem-active-order') || ''
 }
-
 
 /* ==========================================
    MENU LATERAL E AUTENTICAÇÃO
@@ -317,7 +246,6 @@ const {
 const menuItems = [
        { id: 'account', label: 'Minha conta', icon: 'person' },
        { id: 'orders', label: 'Meus pedidos', icon: 'receipt_long' },
-       { id: 'addresses', label: 'Endereços', icon: 'location_on' },
        { id: 'about', label: 'Sobre a loja', icon: 'storefront' },
        { id: 'whatsapp', label: 'Falar com a loja', icon: 'chat' }
 ]
@@ -828,16 +756,6 @@ function checkout() {
        checkoutOpen.value = true
 }
 
-/*
- * Normaliza o retorno do CheckoutSheet.
- *
- * Aceita:
- * { id, trackingToken }
- *
- * E também:
- * { order: { id }, trackingToken }
- */
-
 function onOrderPlaced(payload) {
        checkoutOpen.value = false
 
@@ -903,18 +821,8 @@ function onLogout() {
 onMounted(() => {
        loadProducts()
        loadUser()
-       loadDeliveryZones()
 
        restoreTracking()
-
-       if (
-              !delivery.value &&
-              !localStorage.getItem('lanchesystem-location-asked')
-       ) {
-              locationTimer = setTimeout(() => {
-                     locationOpen.value = true
-              }, 700)
-       }
 
        if (
               new URLSearchParams(window.location.search).get('demo') ===
@@ -936,7 +844,6 @@ onBeforeUnmount(() => {
        )
 
        clearTimeout(toastTimer)
-       clearTimeout(locationTimer)
 })
 </script>
 
@@ -978,36 +885,10 @@ onBeforeUnmount(() => {
                      </h1>
 
                      <p class="store-tags">
-                            {{ store.priceRange }} · {{ store.tags }}
+                            {{ store.tags }}
                      </p>
 
-                     <div class="store-meta">
-                            <span class="rating">
-                                   <span class="material-symbols-rounded filled">star</span>
-                                   <strong>{{ store.rating }}</strong>
-                                   <small>({{ store.reviews }})</small>
-                            </span>
-
-                            <span class="meta-divider"></span>
-                            <span>{{ store.time }}</span>
-                            <span class="meta-divider"></span>
-                            <span class="free-delivery">{{ store.delivery }}</span>
-                     </div>
-
-                     <button class="delivery-pill" @click="locationOpen = true">
-                            <span class="material-symbols-rounded filled">location_on</span>
-
-                            <span class="pill-text">
-                                   <small>{{ deliveryLabel.title }}</small>
-                                   <strong>{{ deliveryLabel.text }}</strong>
-                            </span>
-
-                            <span class="pill-action">
-                                   {{ delivery ? 'Alterar' : 'Escolher' }}
-                                   <span class="material-symbols-rounded">chevron_right</span>
-                            </span>
-                     </button>
-
+                     <!-- PESQUISA -->
                      <div class="search-box">
                             <span class="material-symbols-rounded">search</span>
 
@@ -1105,6 +986,7 @@ onBeforeUnmount(() => {
               <div v-if="selectedProduct" class="modal-overlay product-detail-overlay" @click.self="closeProduct">
                      <section class="product-modal product-detail-modal" role="dialog" aria-modal="true"
                             :aria-label="`Detalhes de ${selectedProduct.name}`">
+
                             <!-- IMAGEM / MODELO 3D -->
                             <div class="product-detail-hero" :class="{ 'has-3d-model': selectedProduct.modelUrl }">
                                    <component v-if="selectedProduct.modelUrl" :is="'model-viewer'"
@@ -1120,7 +1002,6 @@ onBeforeUnmount(() => {
                                           🍔
                                    </div>
 
-                                   <!-- CAMADA SUPERIOR -->
                                    <div class="product-hero-top">
                                           <button class="product-hero-button" type="button" @click="closeProduct"
                                                  aria-label="Voltar ao cardápio">
@@ -1147,7 +1028,6 @@ onBeforeUnmount(() => {
                             <div class="product-details-panel">
                                    <div class="product-details-scroll">
 
-                                          <!-- CABEÇALHO DO PRODUTO -->
                                           <header class="product-detail-header">
                                                  <div class="product-detail-heading">
                                                         <div>
@@ -1234,12 +1114,11 @@ onBeforeUnmount(() => {
                                                                       </button>
 
                                                                       <strong>{{ addonQuantity(addon.addonId)
-                                                                      }}</strong>
+                                                                             }}</strong>
 
                                                                       <button type="button"
-                                                                             @click="updateAddon(addon, 1)" :disabled="addonQuantity(addon.addonId) >=
-                                                                                    (addon.maxQuantity || 99)
-                                                                                    "
+                                                                             @click="updateAddon(addon, 1)"
+                                                                             :disabled="addonQuantity(addon.addonId) >= (addon.maxQuantity || 99)"
                                                                              :aria-label="`Adicionar ${addon.addon?.name}`">
                                                                              <span
                                                                                     class="material-symbols-rounded">add</span>
@@ -1273,9 +1152,9 @@ onBeforeUnmount(() => {
                                                  </div>
 
                                                  <div class="product-main-quantity">
-                                                        <button type="button" @click="
-                                                               productQuantity = Math.max(1, productQuantity - 1)
-                                                               " aria-label="Diminuir quantidade">
+                                                        <button type="button"
+                                                               @click="productQuantity = Math.max(1, productQuantity - 1)"
+                                                               aria-label="Diminuir quantidade">
                                                                <span class="material-symbols-rounded">remove</span>
                                                         </button>
 
@@ -1372,12 +1251,10 @@ onBeforeUnmount(() => {
               </div>
 
               <!-- FINALIZAR PEDIDO -->
-              <CheckoutSheet v-model:open="checkoutOpen" :cart="cart" :subtotal="cartTotal" :delivery-fee="deliveryFee"
-                     :delivery-zone-id="selectedDeliveryZoneId" :prefill-address="prefillAddress"
-                     @placed="onOrderPlaced" />
+              <!-- Endereço, CEP, GPS e taxa de entrega são tratados dentro do CheckoutSheet. -->
+              <CheckoutSheet v-model:open="checkoutOpen" :cart="cart" :subtotal="cartTotal" @placed="onOrderPlaced" />
 
-              <LocationSheet v-model:open="locationOpen" />
-
+              <!-- ACOMPANHAMENTO -->
               <OrderTracking v-if="trackingOrderId" :order-id="trackingOrderId" :tracking-token="trackingToken"
                      :dark="isDark" :store-whatsapp="store.whatsapp" @close="closeTracking" />
 
@@ -1444,6 +1321,7 @@ onBeforeUnmount(() => {
                      </aside>
               </div>
 
+              <!-- TOAST -->
               <div v-if="toast" class="toast" role="status">
                      {{ toast }}
               </div>

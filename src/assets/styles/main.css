@@ -430,6 +430,9 @@ button:disabled {
 
        color: var(--text);
        cursor: pointer;
+
+       min-width: 0;
+       overflow: hidden;
 }
 
 .product-card:last-child {
@@ -440,6 +443,8 @@ button:disabled {
        flex: 0 0 108px;
        width: 108px;
        height: 92px;
+
+       min-width: 108px;
 
        border-radius: 12px;
        overflow: hidden;
@@ -461,34 +466,62 @@ button:disabled {
 .product-info {
        flex: 1;
        min-width: 0;
+       max-width: 100%;
 
        display: flex;
        flex-direction: column;
        align-items: flex-start;
-       gap: 4px;
-}
+       gap: 5px;
 
-.product-info strong {
-       font-size: 16px;
-       font-weight: 700;
-}
-
-.product-info p {
-       color: var(--muted);
-
-       font-size: 13px;
-       line-height: 1.35;
-
-       display: -webkit-box;
-       line-clamp: 2;
-       -webkit-line-clamp: 2;
-       -webkit-box-orient: vertical;
        overflow: hidden;
 }
 
+/* Nome do produto */
+.product-info strong {
+       width: 100%;
+       min-width: 0;
+
+       font-size: 15px;
+       font-weight: 700;
+       line-height: 1.35;
+
+       display: -webkit-box;
+       -webkit-box-orient: vertical;
+       line-clamp: 2;
+       -webkit-line-clamp: 2;
+
+       overflow: hidden;
+       overflow-wrap: anywhere;
+       word-break: break-word;
+}
+
+/* Descrição do produto */
+.product-info p {
+       width: 100%;
+       min-width: 0;
+
+       color: var(--muted);
+       font-size: 12px;
+       line-height: 1.4;
+
+       display: -webkit-box;
+       -webkit-box-orient: vertical;
+       line-clamp: 2;
+       -webkit-line-clamp: 2;
+
+       overflow: hidden;
+       overflow-wrap: anywhere;
+       word-break: break-word;
+}
+
+/* Preço */
 .product-price {
        font-size: 15px;
        font-weight: 800;
+       line-height: 1.3;
+
+       max-width: 100%;
+       overflow-wrap: anywhere;
 }
 
 .add-product {
@@ -684,13 +717,19 @@ button:disabled {
        margin-bottom: 7px;
 }
 
+/* Descrição completa no modal do produto */
 .modal-content>p {
-       color: var(--muted);
+       max-width: 100%;
 
-       font-size: 14px;
+       color: var(--muted);
+       font-size: 13px;
        line-height: 1.5;
 
        margin-bottom: 20px;
+
+       white-space: normal;
+       overflow-wrap: anywhere;
+       word-break: break-word;
 }
 
 .option-group {
@@ -3572,9 +3611,132 @@ html::-webkit-scrollbar,
 /* Responsividade */
 
 @media (max-width: 480px) {
+
        .product-info strong,
        .product-info h3 {
               font-size: 13px;
               line-height: 1.4;
+       }
+}
+
+
+/* ==========================================
+   LANCHESYSTEM — NOTIFICAÇÕES PUSH
+========================================== */
+
+.push-notification-option {
+       display: flex;
+       flex-wrap: wrap;
+       align-items: center;
+       gap: 14px;
+       padding: 18px;
+       margin: 16px 0;
+       background: var(--card, #fff);
+       border: 1px solid var(--border, #e8e8e8);
+       border-radius: 18px;
+       transition: all .25s ease;
+}
+
+.push-notification-information {
+       flex: 1;
+       min-width: 180px;
+}
+
+.push-notification-information strong {
+       display: block;
+       color: var(--text, #222);
+       font-size: 14px;
+       font-weight: 750;
+       margin-bottom: 6px;
+}
+
+.push-notification-information p {
+       margin: 0;
+       color: var(--muted, #777);
+       font-size: 12px;
+       line-height: 1.5;
+}
+
+/* Botões */
+
+.push-notification-option button {
+       min-height: 42px;
+       padding: 0 17px;
+       display: inline-flex;
+       align-items: center;
+       justify-content: center;
+       gap: 8px;
+       border: none;
+       border-radius: 12px;
+       background: var(--accent, #D6175E);
+       color: #fff;
+       font-size: 12px;
+       font-weight: 750;
+       cursor: pointer;
+       white-space: nowrap;
+       transition: all .2s ease;
+}
+
+.push-notification-option button:hover:not(:disabled) {
+       filter: brightness(.92);
+       transform: translateY(-2px);
+       box-shadow: 0 5px 14px rgba(214, 23, 94, .2);
+}
+
+.push-notification-option button:active:not(:disabled) {
+       transform: scale(.97);
+}
+
+.push-notification-option button:disabled {
+       opacity: .5;
+       cursor: not-allowed;
+}
+
+.push-notification-option button .material-symbols-rounded {
+       font-size: 18px;
+}
+
+/* Mensagens */
+
+.push-notification-option>p {
+       flex-basis: 100%;
+       margin: 0;
+       padding: 10px 12px;
+       border-radius: 10px;
+       background: #fff0f0;
+       color: #a34141;
+       font-size: 12px;
+       line-height: 1.5;
+}
+
+/* Estado de notificações ativadas */
+
+.push-notification-option:has(button:only-child) {
+       border-color: var(--border, #e8e8e8);
+}
+
+/* Carregamento */
+
+.push-notification-option button:disabled {
+       transform: none;
+       box-shadow: none;
+}
+
+/* Responsividade */
+
+@media (max-width: 480px) {
+       .push-notification-option {
+              gap: 12px;
+              padding: 15px;
+              border-radius: 15px;
+       }
+
+       .push-notification-information {
+              flex-basis: 100%;
+       }
+
+       .push-notification-option button {
+              width: 100%;
+              min-height: 44px;
        }
 }

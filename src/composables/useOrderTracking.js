@@ -46,11 +46,35 @@ function formatDestination(address) {
               .join(' · ')
 }
 
+function getCoordinates(address) {
+       if (!address || typeof address !== 'object') {
+              return null
+       }
+
+       const lat = Number(address.lat ?? address.latitude)
+       const lng = Number(address.lng ?? address.longitude)
+
+       if (
+              !Number.isFinite(lat) ||
+              !Number.isFinite(lng) ||
+              lat < -90 ||
+              lat > 90 ||
+              lng < -180 ||
+              lng > 180 ||
+              (lat === 0 && lng === 0)
+       ) {
+              return null
+       }
+
+       return { lat, lng }
+}
+
 function transformOrder(data) {
        const history = data.history ?? []
        const address = data.deliveryAddress
 
        const destinationAddress = formatDestination(address)
+       const coordinates = getCoordinates(address)
 
        return {
               id: data.id,
@@ -79,8 +103,8 @@ function transformOrder(data) {
               destination: destinationAddress
                      ? {
                             address: destinationAddress,
-                            lat: address?.lat ?? address?.latitude ?? null,
-                            lng: address?.lng ?? address?.longitude ?? null
+                            lat: coordinates?.lat ?? null,
+                            lng: coordinates?.lng ?? null
                      }
                      : null,
 

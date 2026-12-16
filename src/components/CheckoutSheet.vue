@@ -70,6 +70,23 @@ const deliveryZones = ref([])
 const zonesLoading = ref(false)
 const zonesError = ref('')
 
+// ==========================================
+// GPS
+// ==========================================
+
+const locating = ref(false)
+const locationError = ref('')
+const locationCaptured = ref(false)
+
+// ==========================================
+// CEP
+// ==========================================
+
+const cepLoading = ref(false)
+const cepError = ref('')
+
+let cepRequestId = 0
+
 const customer = reactive({
        name: '',
        phone: ''
@@ -86,6 +103,9 @@ const form = reactive({
        state: 'CE',
        zipCode: '',
        reference: '',
+
+       lat: null,
+       lng: null,
 
        deliveryZoneId: '',
 
@@ -114,6 +134,10 @@ const paymentOptions = [
        }
 ]
 
+// ==========================================
+// UTILITÁRIOS
+// ==========================================
+
 function formatPrice(value) {
        return Number(value || 0).toLocaleString('pt-BR', {
               style: 'currency',
@@ -135,6 +159,14 @@ function maskPhone(value) {
        }
 
        return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`
+}
+
+function normalizeText(value) {
+       return String(value || '')
+              .normalize('NFD')
+              .replace(/[\u0300-\u036f]/g, '')
+              .trim()
+              .toLowerCase()
 }
 
 // ==========================================
@@ -159,8 +191,6 @@ async function loadDeliveryZones() {
 
                      if (!exists) {
                             form.deliveryZoneId = ''
-                            form.district = ''
-                            form.city = ''
                      } else {
                             selectDeliveryZone(form.deliveryZoneId)
                      }
@@ -182,8 +212,27 @@ function selectDeliveryZone(zoneId) {
        )
 
        form.deliveryZoneId = zone?.id || ''
-       form.district = zone?.neighborhood || ''
-       form.city = zone?.city || ''
+
+       if (zone) {
+              form.district = zone.neighborhood || ''
+              form.city = zone.city || ''
+       }
+}
+
+function findMatchingDeliveryZone(neighborhood, city) {
+       const normalizedNeighborhood = normalizeText(neighborhood)
+       const normalizedCity = normalizeText(city)
+
+       if (!normalizedNeighborhood || !normalizedCity) {
+              return null
+       }
+
+       return deliveryZones.value.find(zone => {
+              return (
+                     normalizeText(zone.neighborhood) === normalizedNeighborhood &&
+                     normalizeText(zone.city) === normalizedCity
+              )
+       }) || null
 }
 
 const selectedZone = computed(() => {
@@ -211,7 +260,326 @@ onMounted(() => {
 })
 
 // ==========================================
-// ENDEREÇO
+// CONTROLE DA LOCALIZAÇÃO
+// ==========================================
+
+function clearLocation() {
+       form.lat = null
+       form.lng = null
+
+       locationCaptured.value = false
+       locationError.value = ''
+}
+
+// ==========================================
+// GEOCODIFICAÇÃO REVERSA - OPENSTREETMAP
+// ==========================================
+
+function getStateCode(address) {
+       const isoCode = address['ISO3166-2-lvl4'] || ''
+
+       if (isoCode.startsWith('BR-')) {
+              return isoCode.slice(3, 5).toUpperCase()
+       }
+
+       const state = normalizeText(address.state)
+
+       const states = {
+              'ceara': 'CE',
+              'piaui': 'PI',
+              'maranhao': 'MA',
+              'rio grande do norte': 'RN',
+              'paraiba': 'PB',
+              'pernambuco': 'PE',
+              'alagoas': 'AL',
+              'sergipe': 'SE',
+              'bahia': 'BA'
+       }
+
+       return states[state] || form.state || 'CE'
+}
+
+async function reverseGeocode(latitude, longitude) {
+       const params = new URLSearchParams({
+              format: 'jsonv2',
+              lat: String(latitude),
+              lon: String(longitude),
+              addressdetails: '1',
+              'accept-language': 'pt-BR'
+       })
+
+       const response = await fetch(
+              `https://nominatim.openstreetmap.org/reverse?${params.toString()}`,
+              {
+                     headers: {
+                            Accept: 'application/json'
+                     }
+              }
+       )
+
+       if (!response.ok) {
+              throw new Error(
+                     'Não foi possível consultar o endereço no mapa.'
+              )
+       }
+
+       const result = await response.json()
+
+       if (!result?.address) {
+              throw new Error(
+                     'Nenhum endereço foi encontrado para essa localização.'
+              )
+       }
+
+       return result
+}
+
+async function fillAddressFromGPS(result) {
+       const address = result.address
+
+       const street =
+              address.road ||
+              address.pedestrian ||
+              address.residential ||
+              address.footway ||
+              address.path ||
+              ''
+
+       const neighborhood =
+              address.suburb ||
+              address.neighbourhood ||
+              address.city_district ||
+              address.quarter ||
+              address.district ||
+              ''
+
+       const city =
+              address.city ||
+              address.town ||
+              address.village ||
+              address.municipality ||
+              address.county ||
+              ''
+
+       form.street = street || result.name || ''
+       form.number = address.house_number || ''
+       form.complement = ''
+
+       form.district = neighborhood
+       form.city = city
+       form.state = getStateCode(address)
+       form.zipCode = address.postcode || ''
+
+       if (!deliveryZones.value.length && !zonesLoading.value) {
+              await loadDeliveryZones()
+       }
+
+       const matchingZone = findMatchingDeliveryZone(
+              neighborhood,
+              city
+       )
+
+       if (matchingZone) {
+              selectDeliveryZone(matchingZone.id)
+       } else {
+              form.deliveryZoneId = ''
+       }
+}
+
+// ==========================================
+// LOCALIZAÇÃO GPS
+// ==========================================
+
+function captureLocation() {
+       if (!navigator.geolocation) {
+              locationError.value =
+                     'Seu navegador não oferece suporte à localização GPS.'
+              return
+       }
+
+       locating.value = true
+       locationError.value = ''
+
+       navigator.geolocation.getCurrentPosition(
+              async position => {
+                     const { latitude, longitude } = position.coords
+
+                     if (
+                            !Number.isFinite(latitude) ||
+                            !Number.isFinite(longitude) ||
+                            latitude < -90 ||
+                            latitude > 90 ||
+                            longitude < -180 ||
+                            longitude > 180 ||
+                            (latitude === 0 && longitude === 0)
+                     ) {
+                            locationError.value =
+                                   'Não foi possível obter uma localização válida.'
+
+                            locating.value = false
+                            return
+                     }
+
+                     form.lat = latitude
+                     form.lng = longitude
+
+                     locationCaptured.value = true
+
+                     try {
+                            const result = await reverseGeocode(
+                                   latitude,
+                                   longitude
+                            )
+
+                            await fillAddressFromGPS(result)
+
+                            if (
+                                   !form.street ||
+                                   !form.district ||
+                                   !form.city
+                            ) {
+                                   locationError.value =
+                                          'GPS capturado, mas alguns dados não foram encontrados. Complete o endereço manualmente.'
+                            } else {
+                                   locationError.value = ''
+                            }
+
+                     } catch (err) {
+                            console.error(
+                                   'Erro na geocodificação reversa:',
+                                   err
+                            )
+
+                            locationError.value =
+                                   'GPS capturado, mas não conseguimos identificar o endereço automaticamente. Preencha os campos manualmente.'
+
+                     } finally {
+                            locating.value = false
+                     }
+              },
+
+              err => {
+                     console.error(
+                            'Erro ao obter localização GPS:',
+                            err
+                     )
+
+                     const messages = {
+                            1: 'Permissão de localização negada. Autorize o GPS no navegador.',
+                            2: 'Sua localização não está disponível no momento.',
+                            3: 'O tempo para obter sua localização expirou. Tente novamente.'
+                     }
+
+                     locationError.value =
+                            messages[err.code] ||
+                            'Não foi possível obter sua localização.'
+
+                     locating.value = false
+              },
+
+              {
+                     enableHighAccuracy: true,
+                     timeout: 20000,
+                     maximumAge: 0
+              }
+       )
+}
+
+// ==========================================
+// CONSULTA AUTOMÁTICA DE CEP - VIACEP
+// ==========================================
+
+async function lookupZipCode() {
+       const cep = onlyDigits(form.zipCode)
+
+       cepError.value = ''
+
+       if (!cep) return
+
+       if (cep.length !== 8) {
+              cepError.value = 'Informe um CEP válido com 8 números.'
+              return
+       }
+
+       const requestId = ++cepRequestId
+
+       cepLoading.value = true
+
+       try {
+              const response = await fetch(
+                     `https://viacep.com.br/ws/${cep}/json/`
+              )
+
+              if (!response.ok) {
+                     throw new Error(
+                            'Não foi possível consultar o CEP.'
+                     )
+              }
+
+              const address = await response.json()
+
+              // Ignora respostas de consultas anteriores.
+              if (requestId !== cepRequestId) return
+
+              if (address.erro) {
+                     throw new Error(
+                            'CEP não encontrado. Confira os números.'
+                     )
+              }
+
+              // O CEP pode apontar para outro endereço.
+              // Descarta coordenadas GPS anteriores.
+              clearLocation()
+
+              // Preenchimento automático.
+              form.street = address.logradouro || ''
+              form.district = address.bairro || ''
+              form.city = address.localidade || ''
+              form.state = address.uf || ''
+              form.zipCode = address.cep || cep
+
+              if (!deliveryZones.value.length && !zonesLoading.value) {
+                     await loadDeliveryZones()
+              }
+
+              const matchingZone = findMatchingDeliveryZone(
+                     form.district,
+                     form.city
+              )
+
+              if (matchingZone) {
+                     selectDeliveryZone(matchingZone.id)
+              } else {
+                     form.deliveryZoneId = ''
+              }
+
+              if (
+                     !form.street ||
+                     !form.district ||
+                     !form.city
+              ) {
+                     cepError.value =
+                            'CEP encontrado, mas alguns dados não estão disponíveis. Complete o endereço manualmente.'
+              }
+
+       } catch (err) {
+              if (requestId !== cepRequestId) return
+
+              console.error('Erro ao consultar CEP:', err)
+
+              cepError.value =
+                     err.message ||
+                     'Não foi possível consultar esse CEP.'
+
+       } finally {
+              if (requestId === cepRequestId) {
+                     cepLoading.value = false
+              }
+       }
+}
+
+// ==========================================
+// ENDEREÇO PRÉ-PREENCHIDO
 // ==========================================
 
 function applyPrefillAddress() {
@@ -239,10 +607,33 @@ function applyPrefillAddress() {
               selectDeliveryZone(savedZone.id)
        } else {
               form.deliveryZoneId = ''
-              form.district = ''
-              form.city = ''
+              form.district = address.neighborhood || ''
+              form.city = address.city || ''
+       }
+
+       const lat = Number(address.lat)
+       const lng = Number(address.lng)
+
+       if (
+              address.lat != null &&
+              address.lng != null &&
+              Number.isFinite(lat) &&
+              Number.isFinite(lng) &&
+              lat >= -90 &&
+              lat <= 90 &&
+              lng >= -180 &&
+              lng <= 180 &&
+              !(lat === 0 && lng === 0)
+       ) {
+              form.lat = lat
+              form.lng = lng
+              locationCaptured.value = true
        }
 }
+
+// ==========================================
+// ABERTURA DO CHECKOUT
+// ==========================================
 
 watch(
        () => props.open,
@@ -268,10 +659,22 @@ watch(
               form.state = 'CE'
               form.zipCode = ''
               form.reference = ''
+
+              form.lat = null
+              form.lng = null
+
               form.deliveryZoneId = ''
 
               form.payment = 'pix'
               form.changeFor = ''
+
+              locationCaptured.value = false
+              locationError.value = ''
+              locating.value = false
+
+              cepRequestId++
+              cepLoading.value = false
+              cepError.value = ''
 
               if (!deliveryZones.value.length) {
                      await loadDeliveryZones()
@@ -386,7 +789,10 @@ function buildPayload() {
                      city: form.city,
                      state: form.state.trim() || null,
                      zipCode: onlyDigits(form.zipCode) || null,
-                     reference: form.reference.trim() || null
+                     reference: form.reference.trim() || null,
+
+                     lat: locationCaptured.value ? form.lat : null,
+                     lng: locationCaptured.value ? form.lng : null
               }
               : undefined
 
@@ -514,10 +920,7 @@ async function submit() {
               return
        }
 
-       if (
-              form.type === 'delivery' &&
-              !form.deliveryZoneId
-       ) {
+       if (form.type === 'delivery' && !form.deliveryZoneId) {
               step.value = 1
               error.value = 'Selecione um bairro disponível para entrega.'
               return
@@ -575,7 +978,6 @@ async function submit() {
               console.error('Erro ao criar pedido:', err)
 
               const status = err?.response?.status
-
               const responseData = err?.response?.data
 
               const message =
@@ -613,6 +1015,7 @@ async function submit() {
 
                             <div class="checkout-title">
                                    <strong>{{ stepTitles[current] }}</strong>
+
                                    <small>
                                           Etapa {{ step + 1 }} de {{ stepIds.length }}
                                    </small>
@@ -678,7 +1081,7 @@ async function submit() {
 
                                           <button type="button" role="radio" :aria-checked="form.type === 'pickup'"
                                                  :class="{ active: form.type === 'pickup' }"
-                                                 @click="form.type = 'pickup'; error = ''">
+                                                 @click="form.type = 'pickup'; clearLocation(); error = ''">
                                                  <span class="material-symbols-rounded">
                                                         storefront
                                                  </span>
@@ -687,12 +1090,81 @@ async function submit() {
                                    </div>
 
                                    <template v-if="form.type === 'delivery'">
+
+                                          <!-- GPS -->
+
+                                          <div class="gps-box">
+                                                 <div class="gps-description">
+                                                        <span class="material-symbols-rounded">
+                                                               location_on
+                                                        </span>
+
+                                                        <div>
+                                                               <strong>
+                                                                      Localização da entrega
+                                                               </strong>
+
+                                                               <small>
+                                                                      Esteja no endereço onde deseja receber o pedido
+                                                                      para marcar o local corretamente.
+                                                               </small>
+                                                        </div>
+                                                 </div>
+
+                                                 <button type="button" class="gps-button" :disabled="locating"
+                                                        @click="captureLocation">
+                                                        <span class="material-symbols-rounded">
+                                                               {{ locating ? 'progress_activity' : 'my_location' }}
+                                                        </span>
+
+                                                        {{
+                                                               locating
+                                                                      ? 'Localizando endereço...'
+                                                                      : locationCaptured
+                                                                             ? 'Atualizar localização'
+                                                                             : 'Usar minha localização'
+                                                        }}
+                                                 </button>
+
+                                                 <p v-if="locationCaptured && !locationError" class="gps-success">
+                                                        <span class="material-symbols-rounded">
+                                                               check_circle
+                                                        </span>
+
+                                                        Localização capturada. Confira os dados preenchidos abaixo.
+                                                 </p>
+
+                                                 <p v-if="locationCaptured && locationError" class="gps-success">
+                                                        <span class="material-symbols-rounded">
+                                                               check_circle
+                                                        </span>
+
+                                                        GPS capturado. Confira ou complete o endereço manualmente.
+                                                 </p>
+
+                                                 <p v-if="locationError" class="gps-error" role="alert">
+                                                        {{ locationError }}
+                                                 </p>
+
+                                                 <small class="gps-attribution">
+                                                        Dados de endereço: ©
+                                                        <a href="https://www.openstreetmap.org/copyright"
+                                                               target="_blank" rel="noopener noreferrer">
+                                                               OpenStreetMap contributors
+                                                        </a>
+                                                 </small>
+                                          </div>
+
+                                          <!-- RUA -->
+
                                           <label class="field">
                                                  <span>Rua</span>
 
                                                  <input v-model="form.street" type="text" autocomplete="address-line1"
                                                         placeholder="Nome da rua" />
                                           </label>
+
+                                          <!-- NÚMERO E BAIRRO -->
 
                                           <div class="field-row">
                                                  <label class="field small">
@@ -723,6 +1195,13 @@ async function submit() {
                                                  </label>
                                           </div>
 
+                                          <p v-if="form.district && !form.deliveryZoneId && locationCaptured"
+                                                 class="checkout-hint">
+                                                 Bairro identificado pelo GPS:
+                                                 <strong>{{ form.district }}</strong>.
+                                                 Selecione a região correspondente na lista acima.
+                                          </p>
+
                                           <p v-if="zonesError" class="checkout-error" role="alert">
                                                  {{ zonesError }}
                                           </p>
@@ -734,6 +1213,7 @@ async function submit() {
                                           <div v-if="selectedZone" class="selected-zone">
                                                  <div>
                                                         <strong>{{ selectedZone.name }}</strong>
+
                                                         <small>
                                                                {{ selectedZone.neighborhood }} — {{ selectedZone.city }}
                                                         </small>
@@ -744,12 +1224,16 @@ async function submit() {
                                                  </strong>
                                           </div>
 
+                                          <!-- COMPLEMENTO -->
+
                                           <label class="field">
                                                  <span>Complemento (opcional)</span>
 
                                                  <input v-model="form.complement" type="text"
                                                         placeholder="Apartamento, bloco, casa..." />
                                           </label>
+
+                                          <!-- ESTADO -->
 
                                           <label class="field">
                                                  <span>Estado</span>
@@ -758,12 +1242,34 @@ async function submit() {
                                                         placeholder="UF" />
                                           </label>
 
+                                          <!-- CEP -->
+
                                           <label class="field">
                                                  <span>CEP (opcional)</span>
 
                                                  <input v-model="form.zipCode" type="text" inputmode="numeric"
-                                                        placeholder="00000-000" />
+                                                        autocomplete="postal-code" maxlength="9" placeholder="00000-000"
+                                                        :disabled="cepLoading" @blur="lookupZipCode" />
+
+                                                 <small v-if="cepLoading" class="cep-loading">
+                                                        <span class="material-symbols-rounded">
+                                                               progress_activity
+                                                        </span>
+
+                                                        Consultando CEP...
+                                                 </small>
+
+                                                 <small v-else-if="cepError" class="cep-error" role="alert">
+                                                        {{ cepError }}
+                                                 </small>
+
+                                                 <small v-else class="cep-hint">
+                                                        Digite o CEP e saia do campo para preencher o endereço
+                                                        automaticamente.
+                                                 </small>
                                           </label>
+
+                                          <!-- REFERÊNCIA -->
 
                                           <label class="field">
                                                  <span>Ponto de referência (opcional)</span>
@@ -840,6 +1346,7 @@ async function submit() {
                                    <dl class="review-info">
                                           <div>
                                                  <dt>Cliente</dt>
+
                                                  <dd>
                                                         {{ customer.name }} ·
                                                         {{ maskPhone(customer.phone) }}
@@ -867,6 +1374,7 @@ async function submit() {
 
                                           <div v-if="form.type === 'delivery'">
                                                  <dt>Região de entrega</dt>
+
                                                  <dd>
                                                         {{ selectedZone?.name || form.district }}
                                                         — {{ form.city }}
@@ -899,6 +1407,7 @@ async function submit() {
 
                                           <div>
                                                  <span>Entrega</span>
+
                                                  <span>
                                                         {{ fee ? formatPrice(fee) : 'Grátis' }}
                                                  </span>
@@ -911,7 +1420,7 @@ async function submit() {
                                    </div>
                             </div>
 
-                            <!-- ERRO DE VALIDAÇÃO LOCAL -->
+                            <!-- ERRO DE VALIDAÇÃO -->
 
                             <p v-if="error" class="checkout-error" role="alert">
                                    {{ error }}
@@ -1103,7 +1612,8 @@ async function submit() {
        outline-offset: 1px;
 }
 
-.field select:disabled {
+.field select:disabled,
+.field input:disabled {
        opacity: 0.6;
        cursor: wait;
 }
@@ -1273,5 +1783,132 @@ async function submit() {
 .checkout-primary:disabled {
        opacity: 0.6;
        cursor: progress;
+}
+
+/* ==========================================
+   LOCALIZAÇÃO GPS
+========================================== */
+
+.gps-box {
+       display: grid;
+       gap: 10px;
+       padding: 14px;
+       border: 1px solid var(--c-line);
+       border-radius: 14px;
+       background: var(--c-field);
+}
+
+.gps-description {
+       display: flex;
+       align-items: flex-start;
+       gap: 10px;
+}
+
+.gps-description>span {
+       color: var(--c-accent);
+       font-size: 24px;
+}
+
+.gps-description div {
+       display: grid;
+       gap: 4px;
+}
+
+.gps-description strong {
+       font-size: 0.9rem;
+}
+
+.gps-description small {
+       color: var(--c-muted);
+       font-size: 0.8rem;
+       line-height: 1.4;
+}
+
+.gps-button {
+       display: flex;
+       align-items: center;
+       justify-content: center;
+       gap: 8px;
+       width: 100%;
+       min-height: 44px;
+       padding: 10px;
+       border: 1px solid var(--c-accent);
+       border-radius: 10px;
+       background: transparent;
+       color: var(--c-accent);
+       font: inherit;
+       font-size: 0.9rem;
+       font-weight: 700;
+       cursor: pointer;
+}
+
+.gps-button:disabled {
+       opacity: 0.6;
+       cursor: progress;
+}
+
+.gps-success,
+.gps-error {
+       display: flex;
+       align-items: center;
+       gap: 6px;
+       margin: 0;
+       font-size: 0.82rem;
+       line-height: 1.4;
+}
+
+.gps-success {
+       color: #16a34a;
+}
+
+.gps-error {
+       color: var(--c-error);
+}
+
+.gps-attribution {
+       color: var(--c-muted);
+       font-size: 0.72rem;
+}
+
+.gps-attribution a {
+       color: inherit;
+       text-decoration: underline;
+}
+
+/* ==========================================
+   CONSULTA DE CEP
+========================================== */
+
+.cep-loading,
+.cep-error,
+.cep-hint {
+       display: flex;
+       align-items: center;
+       gap: 5px;
+       font-size: 0.78rem;
+       line-height: 1.4;
+}
+
+.cep-loading {
+       color: var(--c-muted);
+}
+
+.cep-loading .material-symbols-rounded {
+       font-size: 17px;
+       animation: cep-spin 1s linear infinite;
+}
+
+.cep-error {
+       color: var(--c-error);
+}
+
+.cep-hint {
+       color: var(--c-muted);
+}
+
+@keyframes cep-spin {
+       to {
+              transform: rotate(360deg);
+       }
 }
 </style>
