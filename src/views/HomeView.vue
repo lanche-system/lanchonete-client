@@ -294,23 +294,8 @@ const searchInput = ref(null)
 // Modal de categorias
 const categoriesOpen = ref(false)
 
-// Controle de visibilidade das categorias superiores
-const showTopCategories = ref(true)
-
-// Referências dos elementos
-const menuTabsSentinel = ref(null)
+// Referência da seção de produtos
 const productsSection = ref(null)
-
-/*
- * Detecta quando o usuário ultrapassa
- * a posição original da navegação superior.
- */
-function handleWindowScroll() {
-       if (!menuTabsSentinel.value) return
-
-       showTopCategories.value =
-              menuTabsSentinel.value.getBoundingClientRect().top >= 0
-}
 
 function openCategories() {
        activeTab.value = 'categories'
@@ -849,25 +834,10 @@ onMounted(async () => {
        }
 
        window.addEventListener('keydown', onKeydown)
-
-       window.addEventListener(
-              'scroll',
-              handleWindowScroll,
-              { passive: true }
-       )
-
-       await nextTick()
-
-       handleWindowScroll()
 })
 
 onBeforeUnmount(() => {
        window.removeEventListener('keydown', onKeydown)
-
-       window.removeEventListener(
-              'scroll',
-              handleWindowScroll
-       )
 
        clearTimeout(toastTimer)
 })
@@ -922,19 +892,6 @@ onBeforeUnmount(() => {
                                    placeholder="Busque por pratos ou lanches" />
                      </div>
               </section>
-
-              <!-- MARCADOR DA POSIÇÃO DAS CATEGORIAS -->
-              <div ref="menuTabsSentinel" class="menu-tabs-sentinel"></div>
-
-              <!-- CATEGORIAS SUPERIORES -->
-              <nav v-if="showTopCategories" class="menu-tabs" aria-label="Categorias do cardápio">
-                     <div class="menu-tabs-inner">
-                            <button v-for="tab in tabs" :key="tab.id" :class="{ active: selectedCategory === tab.id }"
-                                   @click="selectTab(tab.id)">
-                                   {{ tab.name }}
-                            </button>
-                     </div>
-              </nav>
 
               <!-- PRODUTOS -->
               <section ref="productsSection" class="products-section">
